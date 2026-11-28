@@ -730,14 +730,22 @@ def build_admin_router(
         admin: Dict[str, Any] = Depends(require_admin),
     ) -> Dict[str, Any]:
         summary = project_store.get_usage_summary(days=days, limit_projects=limit)
+        total_stage_cost = sum(
+            float(row.get("estimated_cost_usd") or 0.0)
+            for row in (summary.get("by_stage") or [])
+        )
         enriched_stages = []
         for row in summary.get("by_stage") or []:
             st_meta = _stage_meta(row.get("stage", ""))
+            est = float(row.get("estimated_cost_usd") or 0.0)
             enriched_stages.append(
                 {
                     **row,
                     "stage_label": st_meta["label"],
                     "output_description": st_meta["output_description"],
+                    "cost_share_pct": round(est / total_stage_cost * 100.0, 1)
+                    if total_stage_cost > 0
+                    else 0.0,
                 }
             )
         enriched_projects = []

@@ -11,7 +11,7 @@ logger = logging.getLogger("napda.usage_telemetry")
 PRICING_VERSION = "2026-11"
 
 # Standard list prices (USD per 1M tokens) matching `backend/bridge-dev/b/src/cost.ts`.
-# Cache discounts and batch pricing are not applied; actual invoiced charges come from vendor billing.
+# Cached input tokens receive a 90% discount (0.10x list input rate); batch pricing is not applied.
 LLM_PRICING_PER_1M_USD: Dict[str, Tuple[float, float]] = {
     "claude-fable-5-2": (8.0, 40.0),
     "claude-opus-5-5": (4.0, 20.0),
@@ -125,8 +125,15 @@ def estimate_cost_usd(
     if in_per_1m is not None and out_per_1m is not None:
         billable_in = max(0, int(input_tokens or 0))
         billable_out = max(0, int(output_tokens or 0) + int(thinking_tokens or 0))
-        usd = (billable_in * in_per_1m + billable_out * out_per_1m) / 1_000_000.0
-        return round(usd, 6), f"${in_per_1m:g}/${out_per_1m:g} / 1M tok"
+        cached = min(billable_in, max(0, int(cached_tokens or 0)))
+        uncached_in = max(0, billable_in - cached)
+        usd = (uncached_in * in_per_1m + cached * in_per_1m * 0.10 + billable_out * out_per_1m) / 1_000_000.0
+        label = (
+            f"${in_per_1m:g}/${out_per_1m:g} / 1M tok (cache 90% off)"
+            if cached > 0
+            else f"${in_per_1m:g}/${out_per_1m:g} / 1M tok"
+        )
+        return round(usd, 6), label
 
     return None, "단가 미등록"
 

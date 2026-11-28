@@ -17,7 +17,7 @@ import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .captions import build_srt
 from .media import (
@@ -40,10 +40,30 @@ from .media import (
 logger = logging.getLogger("hookpipe.body_edit")
 
 FRAME_SPOTS = (0.1, 0.3, 0.5, 0.7, 0.9)
+FRAME_SPOTS_3 = (0.2, 0.5, 0.8)
 LINE_GAP_SEC = 0.3  # 문장 사이 숨
 MAX_TEMPO = 1.3
 MIN_SHOT_SEC = 0.8
 LANDSCAPE_RATIO = 0.92
+
+# Static system instruction prefix for Vertex AI Implicit Prompt Caching across body requests.
+BODY_SYSTEM_STATIC = (
+    "당신은 숏폼 커머스 광고 본편(Body) 대본·편집 감독입니다. "
+    "판매자가 직접 찍은 제품 촬영 영상 프레임과 검증된 제품 사실만으로 짧고 설득력 있는 본편 대본과 컷 배치를 만듭니다.\n\n"
+    "불변 규칙:\n"
+    "1. 3단 커머셜 본편 구조(lines 길이 정확히 3, '~습니다'체):\n"
+    "   - Line 1 (도입/전환 & 제품명): 훅 콜백이나 앞 훅 나레이션이 주어지면 자연스럽게 이어받고, 정확한 제품 이름(call_name/name)을 부르며 무엇인지 소개합니다.\n"
+    "   - Line 2 (검증된 핵심 효능): 입력된 제품 사실(verified_facts)에 있는 핵심 효능만 말합니다.\n"
+    "   - Line 3 (클로징 / CTA): 제품 이름을 다시 각인하며 훅을 깔끔하게 회수하는 클로징 펀치 + 입력된 가격/혜택(있을 때만) + 행동 유도로 마무리합니다.\n"
+    "2. 사실 엄수: 입력되지 않은 가격·할인이나 제품 사실에 없는 과장·기능은 절대 지어내지 않습니다.\n"
+    "3. caption 규칙: 짧은 구어 자막, 한 줄 12자 안팎, 최대 2줄(\\n).\n"
+    "4. cta_badge 규칙: 엔드카드 CTA 필에 들어갈 8~14자 짧은 문구 (이모지 금지).\n"
+    "5. 컷 규칙:\n"
+    "   - 각 프레임에는 클립 번호와 시각(초)이 붙어 있습니다. 문장마다 말과 가장 잘 맞는 장면을 클립 번호와 시작·끝 초로 고릅니다(문장당 1~2개, 한 컷 1.5초 이상).\n"
+    "   - 흔들리거나 흐린 부분, 손이 제품을 가리는 부분, 제품이 안 보이는 부분은 피하고 같은 장면을 반복하지 않습니다.\n"
+    "   - 시작·끝 시각은 반드시 해당 클립 길이 범위 안이어야 합니다.\n"
+    "6. 출력은 반드시 지정된 JSON 스키마만 반환합니다."
+)
 
 BODY_SCRIPT_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -106,6 +126,15 @@ class BodyEditResult:
     warnings: List[str] = field(default_factory=list)
 
 
+def _frame_spots_for_settings(settings: Any) -> Tuple[float, ...]:
+    """Return 3 or 5 sampling spots based on `settings.body_frame_count` (defaults to 5 for legacy callers)."""
+    try:
+        count = int(getattr(settings, "body_frame_count", 5) or 5)
+    except (TypeError, ValueError):
+        count = 5
+    return FRAME_SPOTS_3 if count <= 3 else FRAME_SPOTS
+
+
 def body_cache_key(
     clips: Sequence[Path],
     product: Dict[str, Any],
@@ -134,7 +163,7 @@ def body_cache_key(
             sort_keys=True,
         )
     )
-    for name in ("body_target_sec", "body_max_target_sec", "body_llm", "tts_provider", "inworld_voice_id", "tts_default_voice"):
+    for name in ("body_target_sec", "body_max_target_sec", "body_llm", "tts_provider", "inworld_voice_id", "tts_default_voice", "body_frame_count"):
         parts.append(str(getattr(settings, name, "")))
     return hashlib.sha1("\x1f".join(parts).encode("utf-8")).hexdigest()[:16]
 
@@ -203,14 +232,8 @@ def _body_prompt(
         + " + 행동 유도(예: \"지금 프로필 링크에서 확인해 보세요.\" 또는 재치 있는 마감).\n"
         + "- 세 문장은 따로 노는 나열이 아니라 한 이야기로 이어집니다. 앞 문장을 받는 말(그래서, 덕분에, 이렇게 등)로 "
         + "자연스럽게 잇습니다.\n"
-        + "- 입력되지 않은 가격·할인이나 제품 사실에 없는 과장·기능은 절대 지어내지 않습니다.\n"
-        + "- caption: 짧은 구어 자막, 한 줄 12자 안팎, 최대 2줄(\\n).\n"
         + f"- cta_badge: 엔드카드 CTA 필에 들어갈 8~14자 짧은 문구 (이모지 금지, 예: \"프로필 링크에서 확인 →\"{cta_offer_hint}).\n"
-        + "컷 규칙:\n"
-        + "- 아래 프레임에는 클립 번호와 시각(초)이 붙어 있습니다. 문장마다 그 말과 가장 잘 맞는 장면을 "
-        + "클립 번호와 시작·끝 초로 고릅니다(문장당 1~2개, 한 컷 1.5초 이상).\n"
-        + "- 흔들리거나 흐린 부분, 손이 제품을 가리는 부분, 제품이 안 보이는 부분은 피합니다. 같은 장면을 반복하지 않습니다.\n"
-        + f"- 시작·끝은 그 클립 길이 안에서: {ranges}."
+        + f"- 클립 길이 범위(시작·끝은 이 범위 안): {ranges}."
     )
 
 
@@ -231,6 +254,7 @@ def gemini_script_writer(settings: Any) -> ScriptWriter:
             parts.append(types.Part.from_text(text=f"클립 {frame['clip']}번 {frame['t']:.1f}초"))
             parts.append(types.Part.from_bytes(data=Path(frame["path"]).read_bytes(), mime_type="image/jpeg"))
         config_kwargs: Dict[str, Any] = {
+            "system_instruction": BODY_SYSTEM_STATIC,
             "response_mime_type": "application/json",
             "response_json_schema": BODY_SCRIPT_SCHEMA,
         }
@@ -294,6 +318,7 @@ def claude_script_writer(settings: Any) -> ScriptWriter:
         response = client.messages.create(
             model=model_id,
             max_tokens=8000,
+            system=BODY_SYSTEM_STATIC,
             messages=[{"role": "user", "content": content}],
             output_config={"format": {"type": "json_schema", "schema": BODY_SCRIPT_SCHEMA}},
         )
@@ -476,12 +501,12 @@ def make_body(
     # 1) 프레임
     frames: List[Dict[str, Any]] = []
     for clip in clips:
-        for spot in FRAME_SPOTS:
+        for spot in _frame_spots_for_settings(settings):
             t = round(clip.duration * spot, 2)
             target_jpg = work / "frames" / f"clip{clip.index}_{t:.2f}.jpg"
             if not target_jpg.is_file():
-                run_ffmpeg(tools, ["-ss", f"{t:.3f}", "-i", str(clip.path), "-frames:v", "1", "-vf", "scale=270:-2",
-                                   "-q:v", "4", str(target_jpg)], timeout=60.0)
+                run_ffmpeg(tools, ["-ss", f"{t:.3f}", "-i", str(clip.path), "-frames:v", "1", "-vf", "scale=240:-2",
+                                   "-q:v", "5", str(target_jpg)], timeout=60.0)
             frames.append({"clip": clip.index, "t": t, "path": str(target_jpg)})
 
     # 2) 대본·컷

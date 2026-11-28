@@ -135,6 +135,82 @@ def _wrap_text_to_width(
     return lines
 
 
+def _fit_subhead_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font_path: Optional[Path],
+    *,
+    max_width: int,
+    max_lines: int,
+    start_size: int,
+    min_size: int,
+) -> Tuple[ImageFont.FreeTypeFont | ImageFont.ImageFont, int, List[str]]:
+    """Fit packshot subhead, splitting cleanly on `·` boundaries so line 1 never ends with an orphan middot."""
+    clean = " ".join((text or "").split())
+    if not clean or "·" not in clean:
+        return _fit_wrapped_text(
+            draw,
+            clean,
+            font_path,
+            max_width=max_width,
+            max_lines=max_lines,
+            start_size=start_size,
+            min_size=min_size,
+        )
+
+    segs = [seg.strip() for seg in clean.split("·") if seg.strip()]
+    if len(segs) < 2:
+        return _fit_wrapped_text(
+            draw,
+            clean.strip("· "),
+            font_path,
+            max_width=max_width,
+            max_lines=max_lines,
+            start_size=start_size,
+            min_size=min_size,
+        )
+
+    for size in range(start_size, min_size - 1, -2):
+        font = _load_font(font_path, size)
+        if len(clean) <= 30 and _text_width(draw, clean, font) <= max_width:
+            return font, size, [clean]
+
+        if max_lines >= 2:
+            best_pair: Optional[Tuple[str, str]] = None
+            best_diff = 10**9
+            for split_idx in range(1, len(segs)):
+                left = " · ".join(segs[:split_idx])
+                right = " · ".join(segs[split_idx:])
+                lw = _text_width(draw, left, font)
+                rw = _text_width(draw, right, font)
+                if lw <= max_width and rw <= max_width and abs(lw - rw) < best_diff:
+                    best_diff = abs(lw - rw)
+                    best_pair = (left, right)
+            if best_pair is not None:
+                return font, size, [best_pair[0], best_pair[1]]
+
+    # Fallback at min_size: keep <= max_lines and drop any dangling trailing/leading `·` across line breaks.
+    font, used_size, lines = _fit_wrapped_text(
+        draw,
+        clean,
+        font_path,
+        max_width=max_width,
+        max_lines=max_lines,
+        start_size=min_size,
+        min_size=min_size,
+    )
+    cleaned_lines: List[str] = []
+    for idx, ln in enumerate(lines):
+        item = ln.strip()
+        if idx < len(lines) - 1:
+            item = item.rstrip(" ·").strip()
+        if idx > 0:
+            item = item.lstrip(" ·").strip()
+        if item:
+            cleaned_lines.append(item)
+    return font, used_size, cleaned_lines[:max_lines]
+
+
 def _fit_wrapped_text(
     draw: ImageDraw.ImageDraw,
     text: str,
@@ -305,7 +381,19 @@ def render_packshot_png(
     canvas = Image.alpha_composite(canvas, shadow_layer)
 
     if src_img is not None:
-        inset_rgb = ImageOps.fit(src_img, (card_w, card_h), method=Image.Resampling.LANCZOS).convert("RGBA")
+        if src_img.height / max(1, src_img.width) > 1.5:
+            # Trim bottom burned-in subtitle band before fitting vertical frames into the inset card.
+            clean_src = src_img.crop((0, 0, src_img.width, max(1, int(src_img.height * 0.69))))
+            y_bias = 0.80
+        else:
+            clean_src = src_img
+            y_bias = 0.55
+        inset_rgb = ImageOps.fit(
+            clean_src,
+            (card_w, card_h),
+            method=Image.Resampling.LANCZOS,
+            centering=(0.5, y_bias),
+        ).convert("RGBA")
     else:
         inset_rgb = _vertical_gradient(card_w, card_h, (38, 45, 62, 255), (20, 24, 34, 255))
 
@@ -339,7 +427,7 @@ def render_packshot_png(
     )
 
     sub_text = (subhead or "").strip()
-    sub_font, sub_sz, sub_lines = _fit_wrapped_text(
+    sub_font, sub_sz, sub_lines = _fit_subhead_text(
         measure_draw,
         sub_text,
         font_path,

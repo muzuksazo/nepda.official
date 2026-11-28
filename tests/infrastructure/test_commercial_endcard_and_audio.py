@@ -159,6 +159,38 @@ class PackshotEndcardImageTests(unittest.TestCase):
                 )
                 self.assertGreater(yellow_pixels, 8000)
 
+    def test_render_packshot_png_excludes_vertical_subtitle_zone(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            bg = root / "subtitled_vertical.png"
+            w, h = 1080, 1920
+            img = Image.new("RGB", (w, h), (28, 46, 74))
+            draw = ImageDraw.Draw(img)
+            # Simulate burned-in white/yellow subtitles in y = 0.72*h .. 0.90*h
+            draw.rectangle((120, int(0.72 * h), w - 120, int(0.81 * h)), fill=(255, 255, 255))
+            draw.rectangle((120, int(0.81 * h), w - 120, int(0.90 * h)), fill=(255, 232, 48))
+            img.save(bg, format="PNG")
+
+            out_png = root / "packshot_clean_inset.png"
+            render_packshot_png(
+                bg,
+                product_name="초강력 방수 테이프",
+                subhead="실내외 누수 부위에 부착 시 즉시 물 차단",
+                cta_badge="특가 1+1 확인하기",
+                out_png=out_png,
+            )
+            with Image.open(out_png) as out_img:
+                # Packshot inset sits at x=150..930, y=285..865; inspect interior away from 2px border & radius=36 corners
+                inset_interior = out_img.crop((190, 325, 890, 825))
+                leaked_pixels = sum(
+                    1 for r, g, _b in inset_interior.getdata() if r >= 200 and g >= 200
+                )
+                self.assertEqual(
+                    leaked_pixels,
+                    0,
+                    f"Subtitle band (0.72h..0.90h) leaked {leaked_pixels} bright pixels into Packshot inset",
+                )
+
 
 class ServiceCtaHelperTests(unittest.TestCase):
     def test_read_body_cta_badge_precedence(self) -> None:
