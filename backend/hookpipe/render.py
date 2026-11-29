@@ -235,7 +235,8 @@ def write_scenario_and_srt(scenario: Dict[str, Any], out_dir: Path) -> Dict[str,
     cursor = 0.0
     for beat in ordered_beats(scenario):
         dur = float(beat.get("duration_sec") or 0.0)
-        cues.extend(_beat_srt_cues(beat, cursor, dur))
+        if not bool(beat.get("burned_captions")):
+            cues.extend(_beat_srt_cues(beat, cursor, dur))
         cursor += dur
     (out_dir / "hook.srt").write_text(build_srt(cues), encoding="utf-8")
     return {"scenario_json": "scenario.json", "subtitles_srt": "hook.srt"}
@@ -1188,6 +1189,8 @@ def render_hook(
     total = sum(p.duration for p in plans)
     cues: List[Tuple[float, float, str]] = []
     for p in plans:
+        if bool(p.beat.get("burned_captions")):
+            continue
         cues.extend(_beat_srt_cues(p.beat, p.start, p.duration, fallback_text=p.caption or p.narration))
     (target / "hook.srt").write_text(build_srt(cues), encoding="utf-8")
     say("ASSEMBLE")
@@ -1205,10 +1208,24 @@ def render_hook(
 
     final = probe(media, target / "hook.mp4")
     has_tts = narration_mix is not None
-    lufs = measure_lufs(media, target / "hook.mp4") if has_tts else None
+    clip_audio_preserved = any(
+        not p.hold and p.clip_path is not None and p.clip_path.is_file() and probe(media, p.clip_path).has_audio
+        for p in plans
+    )
+    lufs = measure_lufs(media, target / "hook.mp4") if (has_tts or clip_audio_preserved) else None
     if narration_mix is not None:
         narration_mix.unlink(missing_ok=True)
     twist_sec = _compute_twist_sec(plans, final.duration)
+    ad_spec = scenario.get("ad_spec")
+    ad_spec_dict = ad_spec if isinstance(ad_spec, dict) else {}
+    hook_audio_mode = (
+        "template_native"
+        if (
+            str(ad_spec_dict.get("hook_audio_mode") or "").strip().lower() == "template_native"
+            or any(str(p.beat.get("audio_mode") or "").strip().lower() == "template_native" for p in plans)
+        )
+        else "tts_narration"
+    )
     beats_meta = [
         {
             "order": p.order,
@@ -1234,10 +1251,8 @@ def render_hook(
         "twist_sec": twist_sec,
         "lufs": lufs,
         "captions_burned": burned,
-        "clip_audio_preserved": any(
-            not p.hold and p.clip_path is not None and p.clip_path.is_file() and probe(media, p.clip_path).has_audio
-            for p in plans
-        ),
+        "clip_audio_preserved": clip_audio_preserved,
+        "hook_audio_mode": hook_audio_mode,
         "product_refs": [p.name for p in refs],
         "style_ref": bool(style_ref),
         "requested_clip_sec": requested,

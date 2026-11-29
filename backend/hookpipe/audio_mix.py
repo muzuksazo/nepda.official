@@ -129,8 +129,13 @@ def mix_bgm_and_sfx(
     tmp_dir: Path,
     hook_bgm_db: float = -17.0,
     endcard_sec: float = 0.0,
+    skip_hook_bgm: bool = False,
 ) -> Optional[float]:
     """Mix 2-stage BGM (with twist dead-stop), transition/outro SFX, and VO-keyed sidechain ducking onto `video_mp4`.
+
+    When `skip_hook_bgm=True` (for `template_native` hooks), Act 1 (`0..pivot_sec`) keeps original native audio untouched
+    without mixing `pack.hook_bgm` or continuous Act-1 BGM, while Act 2 (`pivot_sec..end`) still mixes `pack.body_bgm`
+    (delayed to `twist_ms`) plus `pack.transition_sfx` / `pack.outro_sfx`.
 
     Returns measured integrated LUFS after mastering, or `None` if skipped/no audio stems.
     """
@@ -160,8 +165,18 @@ def mix_bgm_and_sfx(
     mix_labels: List[str] = []
     idx = 1
 
+    use_act2_only_bgm = bool(
+        skip_hook_bgm and pack.body_bgm and pivot_sec >= 2.0 and total > pivot_sec + 1.0
+    )
+    use_two_stage_bgm = bool(
+        (not skip_hook_bgm) and pack.hook_bgm and pack.body_bgm and pivot_sec >= 2.0 and total > pivot_sec + 1.0
+    )
+    use_single_bgm = bool(
+        (not skip_hook_bgm) and (not use_two_stage_bgm) and (pack.hook_bgm or pack.body_bgm)
+    )
+    has_bgm = use_act2_only_bgm or use_two_stage_bgm or use_single_bgm
+
     has_vo = bool(info.has_audio)
-    has_bgm = bool(pack.hook_bgm or pack.body_bgm)
     vo_key_lbl: Optional[str] = None
     if has_vo:
         vo_base = (
@@ -177,9 +192,26 @@ def mix_bgm_and_sfx(
         filters.append(f"anullsrc=r={AUDIO_RATE}:cl=stereo,atrim=0:{total:.3f}[avo]")
     mix_labels.append("[avo]")
 
-    # Bus 2: 2-stage BGM (Act 1 -> 0.30s twist dead-stop -> Act 2 lift) or continuous single-loop fallback
+    # Bus 2: Act-2-only BGM (template_native), 2-stage BGM (Act 1 -> twist dead-stop -> Act 2), or continuous fallback
     bgm_raw_lbl: Optional[str] = None
-    if pack.hook_bgm and pack.body_bgm and pivot_sec >= 2.0 and total > pivot_sec + 1.0:
+    if use_act2_only_bgm:
+        act2_dur = max(0.5, total - pivot_sec)
+        act2_fade_d = min(fade_out_d, act2_dur)
+        act2_fade_out_st = max(0.0, act2_dur - act2_fade_d)
+        twist_ms = int(round(pivot_sec * 1000))
+
+        cmd.extend(["-stream_loop", "-1", "-i", str(pack.body_bgm)])
+        idx_b = idx
+        idx += 1
+
+        filters.append(
+            f"[{idx_b}:a]atrim=0:{act2_dur:.3f},asetpts=PTS-STARTPTS,"
+            f"volume=-15.5dB,afade=t=in:st=0:d=0.06,afade=t=out:st={act2_fade_out_st:.3f}:d={act2_fade_d:.2f}{fade_curve},"
+            f"aresample={AUDIO_RATE},aformat=channel_layouts=stereo,"
+            f"adelay={twist_ms}:all=1,apad=whole_dur={total:.3f},atrim=0:{total:.3f}[abgm2]"
+        )
+        bgm_raw_lbl = "[abgm2]"
+    elif use_two_stage_bgm:
         gap_sec = 0.30
         act1_end = max(0.5, pivot_sec - gap_sec)
         act2_dur = max(0.5, total - pivot_sec)
@@ -209,7 +241,7 @@ def mix_bgm_and_sfx(
         )
         filters.append("[abgm1][abgm2]amix=inputs=2:duration=first:normalize=0[abgm_raw]")
         bgm_raw_lbl = "[abgm_raw]"
-    elif pack.hook_bgm or pack.body_bgm:
+    elif use_single_bgm:
         single_bgm = pack.hook_bgm or pack.body_bgm
         single_fade_d = min(fade_out_d, total)
         fade_out_st = max(0.0, total - single_fade_d)

@@ -289,6 +289,11 @@ def _storage_prefix(settings: Settings, template_storage: Optional[Any]) -> Opti
     return location[len("storage:") :].strip("/")
 
 
+def _normalize_audio_mode(raw: Any) -> str:
+    val = str(raw or "").strip().lower()
+    return "template_native" if val == "template_native" else "tts_narration"
+
+
 def _entries_from_catalog_payload(catalog: Dict[str, Any]) -> List[Dict[str, Any]]:
     entries: List[Dict[str, Any]] = []
     for tpl in catalog.get("templates") or []:
@@ -319,6 +324,8 @@ def _entries_from_catalog_payload(catalog: Dict[str, Any]) -> List[Dict[str, Any
             "tags": parse_tags_input(tpl.get("tags")),
             "visual_summary": str(tpl.get("abstract_law") or title).strip(),
             "default_hook_captions": beat_cues,
+            "audio_mode": _normalize_audio_mode(tpl.get("audio_mode")),
+            "burned_captions": parse_bool_input(tpl.get("burned_captions"), default=False),
             "enabled": True,
             "_clip_rel": first_clip.lstrip("/"),
         }
@@ -420,13 +427,18 @@ def _build_catalog_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     captions = parse_captions_input(entry.get("default_hook_captions"))
     caption_cues = [_clean_caption_cue(c, title) for c in captions] if captions else [_clean_caption_cue(title, title)]
     caption = caption_cues[0]
-    narration = _captions_to_narration(captions, title)
+    audio_mode = _normalize_audio_mode(entry.get("audio_mode"))
+    burned_captions = parse_bool_input(entry.get("burned_captions"), default=False)
+    narration = "" if audio_mode == "template_native" else _captions_to_narration(captions, title)
     return {
         "template_id": tid,
         "abstract_law": summary,
         "genre": genre,
         "hook_title": title,
         "tags": tags,
+        "audio_mode": audio_mode,
+        "burned_captions": burned_captions,
+        "duration_sec": dur,
         "beats": [
             {
                 "order": 1,
@@ -515,16 +527,31 @@ def _sync_to_storage(
                 continue
             is_enabled = parse_bool_input(entry.get("enabled"), default=True)
             dur = round(float(entry.get("duration_sec") or 0.0), 2)
-            # `hookpipe.a_templates` enforces total hook duration 8..12s (direct-cut) or 13..20s (AI landing) with 0.3s pause.
+            # `hookpipe.a_templates` enforces total hook duration 8..16s (direct-cut) or 13..20s (AI landing) with 0.3s pause.
             if not is_enabled or dur < 7.7:
                 existing_by_id.pop(tid, None)
                 continue
+            built = _build_catalog_entry(entry)
             if tid in existing_by_id:
                 existing_tpl = existing_by_id[tid]
-                if upload_tid == tid and isinstance(existing_tpl.get("beats"), list) and existing_tpl["beats"]:
-                    existing_tpl["beats"][0]["duration_sec"] = dur
+                existing_tpl["audio_mode"] = built["audio_mode"]
+                existing_tpl["burned_captions"] = built["burned_captions"]
+                existing_tpl["duration_sec"] = built["duration_sec"]
+                existing_tpl["hook_title"] = built["hook_title"]
+                existing_tpl["tags"] = built["tags"]
+                existing_tpl["abstract_law"] = built["abstract_law"]
+                if isinstance(existing_tpl.get("beats"), list) and existing_tpl["beats"]:
+                    b0 = existing_tpl["beats"][0]
+                    if isinstance(b0, dict):
+                        b0["duration_sec"] = built["beats"][0]["duration_sec"]
+                        b0["visual"] = built["beats"][0]["visual"]
+                        b0["caption_cues"] = built["beats"][0]["caption_cues"]
+                        b0["caption"] = built["beats"][0]["caption"]
+                        b0["narration"] = built["beats"][0]["narration"]
+                else:
+                    existing_tpl["beats"] = built["beats"]
             else:
-                existing_by_id[tid] = _build_catalog_entry(entry)
+                existing_by_id[tid] = built
 
         updated_catalog = {
             "version": int(existing_catalog.get("version") or 1),
@@ -598,6 +625,8 @@ def _enrich_entry(raw: Dict[str, Any], managed_dir: Path) -> Optional[Dict[str, 
         "tags": parse_tags_input(raw.get("tags")),
         "visual_summary": str(raw.get("visual_summary") or "").strip(),
         "default_hook_captions": parse_captions_input(raw.get("default_hook_captions")),
+        "audio_mode": _normalize_audio_mode(raw.get("audio_mode")),
+        "burned_captions": parse_bool_input(raw.get("burned_captions"), default=False),
         "enabled": parse_bool_input(raw.get("enabled"), default=True),
         "video_url": f"/v1/admin/templates/track-a/{tid}/video",
         "path": str(video_path),
@@ -668,6 +697,8 @@ def create_track_a_template(
     tags: Any = None,
     visual_summary: str,
     default_hook_captions: Any = None,
+    audio_mode: Optional[str] = None,
+    burned_captions: Any = False,
     enabled: Any = True,
     template_storage: Optional[Any] = None,
 ) -> Dict[str, Any]:
@@ -691,6 +722,8 @@ def create_track_a_template(
     clean_genre = str(a_genre_archetype or DEFAULT_GENRE_ARCHETYPE).strip() or DEFAULT_GENRE_ARCHETYPE
     clean_tags = parse_tags_input(tags)
     clean_captions = parse_captions_input(default_hook_captions)
+    clean_audio_mode = _normalize_audio_mode(audio_mode)
+    is_burned_captions = parse_bool_input(burned_captions, default=False)
     is_enabled = parse_bool_input(enabled, default=True)
 
     managed_dir = resolve_managed_track_a_dir(settings)
@@ -738,6 +771,8 @@ def create_track_a_template(
             "tags": clean_tags,
             "visual_summary": clean_summary,
             "default_hook_captions": clean_captions,
+            "audio_mode": clean_audio_mode,
+            "burned_captions": is_burned_captions,
             "enabled": is_enabled,
         }
         raw_entries.append(new_raw)
@@ -826,6 +861,10 @@ def update_track_a_template(
             entry["visual_summary"] = clean_summary
         if "default_hook_captions" in updates and updates["default_hook_captions"] is not None:
             entry["default_hook_captions"] = parse_captions_input(updates["default_hook_captions"])
+        if "audio_mode" in updates and updates["audio_mode"] is not None:
+            entry["audio_mode"] = _normalize_audio_mode(updates["audio_mode"])
+        if "burned_captions" in updates and updates["burned_captions"] is not None:
+            entry["burned_captions"] = parse_bool_input(updates["burned_captions"], default=False)
         if "enabled" in updates and updates["enabled"] is not None:
             entry["enabled"] = parse_bool_input(updates["enabled"], default=True)
 

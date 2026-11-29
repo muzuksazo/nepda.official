@@ -26,7 +26,9 @@
       "1cm 도미노를 2배씩 키워\n**스무 개만** 세우면,",
       "마지막 조각은 **아파트 50층**\n높이가 됩니다",
       "지면에 닿는 순간, 반경 1km\n**지반이 흔들립니다**"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_jet_umbrella_3d",
@@ -57,7 +59,9 @@
     "default_hook_captions": [
       "시속 **300km** 제트엔진\n후폭풍 앞에 서면,",
       "버티던 순간 바로 뒤집히고\n**활주로 끝까지** 날아갑니다"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_pendulum_wave_3d",
@@ -91,7 +95,9 @@
     "default_hook_captions": [
       "줄 길이를 **1mm씩** 다르게\n맞춰 흔들면,",
       "어지럽던 구슬들이 정확히 **한 줄로**\n다시 맞아떨어집니다"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_hydraulic_crush_3d",
@@ -125,7 +131,9 @@
     "default_hook_captions": [
       "수십 톤 **유압 프레스**로\n강철 드럼통을 누르면,",
       "버티던 철판도 단 몇 초 만에\n**종잇장처럼** 납작해집니다"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_scale_drop_3d",
@@ -158,7 +166,9 @@
     "default_hook_captions": [
       "작은 공부터 **스포츠카**까지\n차례로 떨어뜨리면,",
       "점점 커지는 충격이 바닥을\n**그대로** 뒤흔듭니다"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_ragdoll_launch_3d",
@@ -189,7 +199,9 @@
     "default_hook_captions": [
       "초고층 발사대에서 반동으로\n**그대로** 쏘아 올리면,",
       "중력을 잊은 듯 하늘 끝까지\n**날아가 버립니다**"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_dam_tape_3d",
@@ -233,13 +245,15 @@
       "댐 균열을 테이프 **100겹**으로\n막아두면 어떻게 될까요?",
       "수압이 차오르는 순간,\n**딱 3초** 만에 통째로 터집니다",
       "임시방편으로 덮기만 하면\n결국 **더 크게** 터집니다"
-    ]
+    ],
+    "audio_mode": "tts_narration",
+    "burned_captions": false
   },
   {
     "id": "a_ps2_subway_rush",
     "filename": "a_ps2_subway_rush.mp4",
     "title": "출근길 서울 2호선 만원 지하철 생존기 (PS2 밈)",
-    "duration_sec": 10.0,
+    "duration_sec": 15.0,
     "a_genre_archetype": "absurd_skit",
     "tags": [
       "출근",
@@ -263,18 +277,20 @@
       "daily",
       "travel"
     ],
-    "visual_summary": "Retro PS2 low-poly 3D comedy skit in a Seoul Line 2 rush-hour subway station: a backpack-wearing commuter tries to push into a wall of black-suited office workers, squeezes frantically through the closing green-striped doors, and stares ahead wide-eyed while packed shoulder-to-shoulder inside. Strictly match these PS2 commuter visuals in the first 10.0s hook (zero product or category words before silence_gap), then cut after the 0.25s silence_gap.",
+    "visual_summary": "Retro PS2 low-poly 3D comedy skit with native Korean/English VO, 2004 PS2 HP/ST HUD, radar minimap, and burned-in bilingual subtitles in Seoul Line 2 rush hour: expecting a K-drama subway romance, a yellow-hoodie commuter hits a literal wall of black-suited office workers at Sindorim, takes -45 HP squeezing inside as the doors close, floats off the floor ('공중부양 개꿀'), and gets 'TRAPPED!' unable to exit at Hongdae ('내릴게요오오!!'). Strictly zero product or category words in this 15.0s native-audio clip; cut right after the 0.3s hold frame to reveal the real product twist.",
     "default_hook_captions": [
-      "아침 8시 출근길 **2호선**에\n처음 타보면 벌어지는 일,",
-      "문 닫히기 직전 겨우 밀고\n**몸을 구겨** 넣었는데,",
-      "숨 쉴 틈 하나 없는 인파 속에\n**그대로 갇혀버립니다**"
-    ]
+      "K-드라마에선 지하철에서\n**사랑에 빠진다며**...",
+      "겨우 타니 발이 안 닿아\n**공중부양** 개꿀인데...",
+      "이번 역은 **홍대입구**!\n나 여기 내려야 돼요오!!"
+    ],
+    "audio_mode": "template_native",
+    "burned_captions": true
   },
   {
     "id": "a_ps2_eoljukah_cafe",
     "filename": "a_ps2_eoljukah_cafe.mp4",
     "title": "영하 15도 폭설 속 전원 얼죽아 카페 (PS2 밈)",
-    "duration_sec": 10.0,
+    "duration_sec": 15.0,
     "a_genre_archetype": "absurd_skit",
     "tags": [
       "텀블러",
@@ -300,18 +316,20 @@
       "cup",
       "cafe"
     ],
-    "visual_summary": "Retro PS2 low-poly 3D comedy skit in a snowy Seoul winter cafe: a freezing visitor steps inside from heavy snow, stares in disbelief as every customer in black long padded coats sips giant iced coffees, and ends up shivering violently while clutching an ice-filled cup himself. Strictly match these PS2 winter cafe visuals in the first 10.0s hook (zero product or category words before silence_gap), then cut after the 0.25s silence_gap.",
+    "visual_summary": "Retro PS2 low-poly 3D comedy skit with native Korean/English VO, 2004 PS2 TEMP/K-LV HUD, radar minimap, and burned-in bilingual subtitles in a snowy -15C Gangnam cafe: a freezing visitor steps inside expecting hot drinks, gasps as everyone in black long padded coats sips iced coffee and the barista offers '아아 한 잔', suffers an icy 'BRAIN FREEZE!' on his first gulp, then triggers 'KOREAN LV UP!' realizing '어...? 근데 왜 맛있지?! 개운해!!'. Strictly zero product or category words in this 15.0s native-audio clip; cut right after the 0.3s hold frame to reveal the real product twist.",
     "default_hook_captions": [
-      "영하 **15도** 폭설을 뚫고\n따뜻한 카페에 들어갔는데,",
-      "롱패딩 입은 사람들이 전부\n**얼음 가득한** 컵을 들고 있습니다",
-      "결국 얼어붙은 손으로 **한 모금**\n마시는 순간 정신이 번쩍 듭니다"
-    ]
+      "영하 **15도** 폭설인데\n다들 왜 얼음 커피야?!",
+      "어서오세요~ 시원한\n**아아 한 잔** 드릴까요?",
+      "뇌가 얼었는데... 어?\n**근데 왜 맛있지?!** 개운해!!"
+    ],
+    "audio_mode": "template_native",
+    "burned_captions": true
   },
   {
     "id": "a_office_revenge_drama",
     "filename": "a_office_revenge_drama.mp4",
     "title": "회의실 에이스 과장 사이다 반격 드라마 (K-오피스)",
-    "duration_sec": 10.0,
+    "duration_sec": 15.0,
     "a_genre_archetype": "absurd_skit",
     "tags": [
       "사무",
@@ -336,11 +354,13 @@
       "gift",
       "business"
     ],
-    "visual_summary": "Cinematic Korean office drama parody in a wood-paneled executive boardroom: a smug senior executive waves dismissively across the table, a sharp suited manager calmly holds up a white document letter, and the executive's jaw drops in stunned disbelief as the manager walks out down the sunlit corridor with a white-suited rival leader. Strictly match these boardroom reversal visuals in the first 10.0s hook (zero product or category words before silence_gap), then cut after the 0.25s silence_gap.",
+    "visual_summary": "Cinematic Korean office drama parody with 3-cast Korean VO, PS2 RPG choice-box & Boss HP/Salary HUD, and burned-in subtitles: a smug executive tries to force out his ace manager ('자네 없어도 회사는 잘 돌아가니까!'), the manager picks '[2] 퇴사 수락 + 연봉 2배 이직 통보' for a '-55 HP 사이다 반격!', a white-suited rival CEO scouts him at double salary ('₩9,000만 (+100%)'), and they walk out leaving the stunned boss screaming ('MISSION PASSED! 꼰대 팀장 WASTED'). Strictly zero product or category words in this 15.0s native-audio clip; cut right after the 0.3s hold frame to reveal the real product twist.",
     "default_hook_captions": [
-      "회의실에서 당연하다는 듯\n**무시하던** 순간,",
-      "조용히 꺼내 든 **한 장의 서류**가\n분위기를 단숨에 뒤집습니다",
-      "뒤늦게 붙잡아 보려 해도\n이미 **판세가** 끝난 뒤였습니다"
-    ]
+      "자네 없어도 회사는\n**잘 돌아가니까** 떠나주게!",
+      "권고사직 수락하고\n**연봉 2배** 이직 통보합니다!",
+      "뭐?! **연봉 두 배?!**\n우리 팀 실적은 어쩌라고!!"
+    ],
+    "audio_mode": "template_native",
+    "burned_captions": true
   }
 ]

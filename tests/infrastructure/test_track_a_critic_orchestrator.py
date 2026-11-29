@@ -564,15 +564,19 @@ class TestTrackACriticOrchestrator(unittest.TestCase):
         roundtrip = _entries_from_catalog_payload({"version": 1, "templates": [cat_item]})
         self.assertEqual(len(roundtrip[0]["default_hook_captions"]), 3)
 
-        # Manifest fix for a_office_revenge_drama: white document/letter instead of golden card
+        # Restored 15.0s PS2 RPG native-audio contract for a_office_revenge_drama
         manifest_path = ROOT / "backend" / "data" / "templates" / "track_a" / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         office = next(e for e in manifest if e.get("id") == "a_office_revenge_drama")
-        self.assertNotIn("golden card", office["visual_summary"].lower())
-        self.assertIn("white document", office["visual_summary"].lower())
-        captions_joined = " ".join(office["default_hook_captions"])
-        self.assertNotIn("한 장의 카드", captions_joined)
-        self.assertIn("한 장의 서류", captions_joined)
+        self.assertEqual(office["duration_sec"], 15.0)
+        self.assertEqual(office["audio_mode"], "template_native")
+        self.assertIs(office["burned_captions"], True)
+        self.assertTrue(str(office.get("visual_summary") or "").strip())
+        self.assertTrue(office.get("default_hook_captions"))
+        office_cat = _build_catalog_entry(office)
+        self.assertEqual(office_cat["audio_mode"], "template_native")
+        self.assertIs(office_cat["burned_captions"], True)
+        self.assertEqual(office_cat["beats"][0]["narration"], "")
 
     def test_provider_google_without_explicit_model_keeps_plan_template_on_neon(self) -> None:
         from hookpipe.workers import make_scenario_generator
