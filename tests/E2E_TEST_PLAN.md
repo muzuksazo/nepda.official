@@ -220,7 +220,7 @@ npm --prefix frontend run test:e2e:staging
 | `E2E-P08b` | `E2E-ABC-B` 실행으로 확인 | **PASS (staging)** | R2 presign → PUT → `VALIDATED` → 렌더 → `/deliverables` → 완성 MP4 16.3MB 내려받기. FFmpeg 는 별도 워커가 아니라 Cloud Run 컨테이너 안에서 실행 |
 | `E2E-L09a` | staging 화면 + API (과금) | **PASS** | [`09ab_staging_scenario_storyboard_ui.mp4`](./e2e_recordings/09ab_staging_scenario_storyboard_ui.mp4)(3배속). 화면: 1/8 → B 유형 → 3/8 시나리오 글 실제 표시(99.5s) → 뒤로 갔다 와도 유지. API(`staging/06`): 생성 → 재생성으로 교체 → 선택 반영, 호출 6건 성공 |
 | `E2E-L09b` | staging 화면 + API (과금) | **PASS** | 같은 영상. 화면: 4/8 그림 콘티 이미지 3장 · 설명 3개(83.5s) → 5/8 촬영 가이드. API: 콘티 생성 → 조회 3장 `200` → 다시 만들기. 콘티 수정 전용 API 는 없음 |
-| `E2E-L11a` | 시도했으나 미완 | **TODO** | staging 에 `POST /v1/jobs`(`max_credits=1`)를 실제로 보냄 → `LINT_FAILED`: `scripts/ad_gate_a_lint.py` 280행 예외로 예산 상한 단계까지 못 감(`job_e0d487adf85d`, 과금 생성 0건). 근거는 `tests/generation` 5/5(가짜 클라이언트)뿐 |
+| `E2E-L11a` | staging 실제 API (과금 없음) | **PASS (리포트)** | 린트 통과 스펙(과금 구간 1개, 예상 15 크레딧)을 `POST /v1/jobs` 에 `max_credits=1` 로 보냄 → 린트 통과 → `GENERATING` 에서 `Estimated credits 15 exceed max_credits cap 1` 로 차단, 생성 호출 0건(`job_013f93494120`). 서지컬 재시도·스타일 프리셋은 `tests/generation` 5/5(가짜 클라이언트)뿐 |
 | `E2E-L11b` | API 리포트 | **PASS** | `tests/narration` 2/2 · `tests/integration` 2/2 + staging Inworld 8건, 완성 영상 `-14.2 LUFS` |
 
 **발견 사항**
@@ -232,5 +232,6 @@ npm --prefix frontend run test:e2e:staging
 | 확인필요 | P2 | 훅 영상 클립 호출 4건은 사용량 기록의 `gcp_project` 가 비어 있어 어느 Vertex 계정이 썼는지 알 수 없음 (시나리오·콘티는 `dev1` 7건 · `dev2` 2건으로 기록됨) | 미수정 |
 | 결함 | P1 | 생성 API 가 120초를 넘으면 Vercel 프록시가 연결을 끊음. 화면에서는 그림 콘티에 `HTTP 502`가 뜨고(`다시 시도하기`로 복구), API 로 부르면 `read ETIMEDOUT`. 서버는 계속 생성해 비용은 나감. 운영도 같은 `vercel.json` 프록시 규칙을 씀 | 미수정 |
 | 결함 | P2 | 옛 생성 경로 `POST /v1/jobs` 가 `LINT_FAILED` 로 죽음: `scripts/ad_gate_a_lint.py` 280행 예외 | 미수정 |
+| 확인필요 | P2 | 옛 생성 경로의 예산 상한 판정이 참조 이미지 생성 뒤에 있어, 참조 이미지가 있는 스펙은 상한에 걸려도 이미지 비용이 먼저 나감 (`backend/app/genai_provider.py`, 코드 열람으로 확인) | 미수정 |
 | 기획 | P2 | 그림 콘티 화면 문구는 `네 컷이면 끝나요`인데 콘티는 3장 | 미수정 |
 | 기획 | P2 | 시나리오 글은 약 80초, 콘티는 약 50초 동안 뼈대 화면만 보임. 진행 상황 안내가 없음 | 미수정 |

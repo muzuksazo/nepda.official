@@ -848,15 +848,18 @@
       "domain": "creation",
       "title": "FR-005 · FR-010 훅/이미지/영상 AI 생성 & 예산 상한 E2E",
       "owner": "siwoo",
-      "env": "local",
-      "status": "todo",
+      "env": "live",
+      "status": "pass",
       "fr": "FR-005 · FR-010",
       "checks": [
-        "미실행(TODO): 예산 상한·서지컬 재시도는 옛 /v1/jobs 경로에 있음",
-        "실제 시도(2026-11-29, staging): POST /v1/jobs max_credits=1 → ANALYZING → PLANNING → LINT_FAILED. scripts/ad_gate_a_lint.py 280행에서 예외로 죽어 예산 상한 단계까지 가지 못함(job_e0d487adf85d). 과금 생성 0건",
-        "지금 있는 근거: tests/generation 5/5 통과(가짜 클라이언트), staging 훅 영상 4건 실제 생성 성공(E2E-ABC-B)"
+        "staging API 실행(화면 녹화 없음, 2026-11-29): 린트를 통과하는 스펙(과금 생성 구간 1개, 예상 15 크레딧)을 POST /v1/jobs 에 max_credits=1 로 보냄 → ANALYZING → 린트 통과 → GENERATING 에서 FAILED 'Estimated credits 15 exceed max_credits cap 1'. 생성 호출 0건(job_013f93494120)",
+        "먼저 보낸 자동 기획 요청은 린트 예외로 죽음(job_e0d487adf85d) → PR 50 에서 수정",
+        "한계: 서지컬 재시도와 스타일 프리셋은 실제 서버에서 돌리지 않음(tests/generation 5/5, 가짜 클라이언트). 참조 이미지가 있는 스펙은 상한 판정 전에 이미지 비용이 먼저 나가는 구조",
+        "실제 생성 근거: staging 훅 영상 4건 성공(E2E-ABC-B)"
       ],
-      "expectedVideo": "11a_local_fr010_generation.mp4"
+      "liveTarget": "staging",
+      "evidence": "report",
+      "video": null
     },
     {
       "id": "E2E-P08a",
