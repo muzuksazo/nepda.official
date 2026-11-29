@@ -369,7 +369,7 @@ export const CommunityError: Story = {
 
 const viewerItems = SAMPLE_COMMUNITY;
 
-/** 첫 영상에는 예시 영상이 있어 자동 재생(소리 꺼짐)·일시정지·소리 켜기를 볼 수 있다. 위아래로 넘기면 다음 영상 */
+/** 첫 영상에는 예시 영상이 있어 자동 재생(소리 켜짐, 브라우저가 막으면 꺼짐)·일시정지·소리 끄기를 볼 수 있다. 위아래로 넘기면 다음 영상 */
 export const CommunityViewer: Story = {
   name: '안3-5 영상 보기',
   render: function Render() {
