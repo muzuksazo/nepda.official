@@ -208,7 +208,8 @@
         "0-10s 훅 내레이션·자막 스포일러 토큰 0/8건(0 tokens), V_det 1-pass 통과 8/8 (100.0%, revisions=0), 시나리오 평균 원가 $0.040975 · 평균 지연 58.433s",
         "4종 풀 렌더 1080×1920 QC_READY (-14.0~-14.2 LUFS · tail 2s -39.4~-40.2 dB · 평균 사이클 원가 $0.067511 · 전체 스위트 총합 $0.426585) — 개별 풀 영상은 E2E-P09a~E2E-P09d 카드에서 전편 재생 가능",
         "비차단 관찰(MVP): ProductCategory Enum(living|kitchen|stationery)이 fashion/tech/pet 요청 시 422 반환(매핑 후 검증 완료), 스테이징 CPU FFmpeg 풀 사이클 평균 지연 494.201s"
-      ]
+      ],
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-P09a",
@@ -236,7 +237,8 @@
         "원본 25.8s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,532 KB) · 프로젝트 prj_95d576c3096b · 템플릿 a_jet_umbrella_3d (mock_documentary)",
         "훅(시속 300km 제트엔진 강풍 천막 실험) 0-10s 스포일러 0건 · V_det 1-pass 통과(revisions=0) · 브릿지 연결('초속 25m 강풍에도 안 뒤집히는 우산 하나 보여주려고 제트엔진까지 틀었어요')",
         "실서버 QC_READY(job_421ef6f9de31) · 풀 사이클 원가 $0.067139 (총 6회 호출) · 음량 -14.2 LUFS (tail 2s -39.6 dB)"
-      ]
+      ],
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-P09b",
@@ -264,7 +266,8 @@
         "원본 29.167s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,378 KB) · 프로젝트 prj_b35c70ba6097 · 템플릿 a_ps2_eoljukah_cafe (absurd_skit · template_native · burned_captions=true)",
         "원본 PS2 멀티보이스/HUD/이중언어 자막 보존(훅 TTS 0회 · Beat 1 narration='' · SRT 15.3s 본편부터 시작) · 브릿지('그 개운한 얼음 맛, 한겨울이든 한여름이든 24시간 그대로 유지하려고 이거 들고 왔어요')",
         "실서버 QC_READY(job_52bf4501830d) · 풀 사이클 원가 $0.047829 (총 5회 호출: Neon 1 · body_script 1 · body_tts 3) · 음량 -14.1 LUFS (Act 1 -14.2 LUFS · tail 2s -40.2 dB)"
-      ]
+      ],
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-P09c",
@@ -292,7 +295,8 @@
         "원본 29.8s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,172 KB) · 프로젝트 prj_72b60502bd7f · 템플릿 a_office_revenge_drama (이직황후 (재혼황후 CF 패러디 · 권고사직 반격) · template_native · burned_captions=true)",
         "0–10s 흑백 세로 명조('이/직/황/후') 스튜디오 → 10–15s 골든아워 마호가니 회의실 반격 CF 패러디(RPG/GTA HUD 0건 · 훅 TTS 0회 · Beat 1 narration='' · SRT 15.3s 본편부터 시작) · 브릿지('이직 승인도 좋은데, 짐 싸기 전에 엉킨 서류랑 케이블에 3초 만에 라벨부터 붙이고 가실게요.')",
         "실서버 QC_READY(job_5211a235e770) · V_det 1-pass(revisions=0) · 풀 사이클 원가 $0.058259 (총 5회 호출: Neon 1 · body_script 1 · body_tts 3) · 음량 -14.0 LUFS (Act 1 -13.7 LUFS · Act 2 -14.2 LUFS · tail 2s -40.3 dB)"
-      ]
+      ],
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-P09d",
@@ -320,7 +324,8 @@
         "원본 23.23s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 1,917 KB) · 프로젝트 prj_de825aa5bf96 · 템플릿 a_domino_docu_3d (mock_documentary)",
         "가격·혜택 생략 + 특징 1개 최소 입력 엣지케이스: 0-10s 스포일러 0건 · 할루시네이션 가격 0건 · 엔드카드 폴백('프로필 링크에서 확인 →') 정상 출력",
         "실서버 QC_READY(job_84296c0a1717) · V_det 1-pass 통과(revisions=0) · 풀 사이클 원가 $0.066924 (총 6회 호출) · 음량 -14.0 LUFS (tail 2s -40.2 dB)"
-      ]
+      ],
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-P10",
@@ -357,7 +362,8 @@
         "원본 27.92s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,661 KB) · prj_7e6472c20482 · QC_READY(job_56cb992b61c5 · 563.3s) · 총 원가 $1.684034(scenario_a $0.020103 · ref_image $0.0336 · video_clip $1.60 · tts $0.0039 · body_script $0.024006 · body_tts $0.002425) · 음량 -14.1 LUFS (Act 1 -14.4 · Act 2 -13.9 · tail 2s -36.4 LUFS / -40.4 dB)",
         "발견·수정(P0 · 442610b): 초기 실행(26a1431)에서 _extract_track_a_storyboard가 무템플릿 Track A에서도 템플릿 폴더백으로 댐+테이프 프레임을 반환하던 스플릿-브레인 결함을 수정하고 회귀 테스트 추가 → 재검증(prj_4d294db6469d · staging-442610b)에서 gemini-nano-banana-2.1 3장 실제 AI 콘티 생성($0.1008 · 합산 사이클 기준 ~$1.78) 확인",
         "솔직한 품질 베이스라인(비차단): 템플릿형 Track A($0.05~$0.06) 대비 약 30배 원가($1.78)의 Custom/Zero-Template 티어이며, Beat 3 style_ref 역행, Beat 4 AI 용기 CGI 광택, 콘티 4컷 일부 분할 프레임, 단일 Inworld TTS 단조로움은 후속 개선 여지로 기록"
-      ]
+      ],
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-L06",
@@ -714,7 +720,8 @@
           "src": "./recordings/shots/abc_B_hook_e2e/09_final_frames.webp"
         }
       ],
-      "poster": "./recordings/shots/abc_B_hook_e2e/08_review.webp"
+      "poster": "./recordings/shots/abc_B_hook_e2e/08_review.webp",
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-L09a",
@@ -772,7 +779,8 @@
           "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/10_proxy_502_first_run.webp"
         }
       ],
-      "poster": "./recordings/shots/09ab_staging_scenario_storyboard_ui/04_scenario_text.webp"
+      "poster": "./recordings/shots/09ab_staging_scenario_storyboard_ui/04_scenario_text.webp",
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-L09b",
@@ -832,22 +840,26 @@
           "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/10_proxy_502_first_run.webp"
         }
       ],
-      "poster": "./recordings/shots/09ab_staging_scenario_storyboard_ui/06_storyboard_images.webp"
+      "poster": "./recordings/shots/09ab_staging_scenario_storyboard_ui/06_storyboard_images.webp",
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-L11a",
       "domain": "creation",
       "title": "FR-005 · FR-010 훅/이미지/영상 AI 생성 & 예산 상한 E2E",
       "owner": "siwoo",
-      "env": "local",
-      "status": "todo",
+      "env": "live",
+      "status": "pass",
       "fr": "FR-005 · FR-010",
       "checks": [
-        "미실행(TODO): 예산 상한·서지컬 재시도는 옛 /v1/jobs 경로에 있음",
-        "실제 시도(2026-11-29, staging): POST /v1/jobs max_credits=1 → ANALYZING → PLANNING → LINT_FAILED. scripts/ad_gate_a_lint.py 280행에서 예외로 죽어 예산 상한 단계까지 가지 못함(job_e0d487adf85d). 과금 생성 0건",
-        "지금 있는 근거: tests/generation 5/5 통과(가짜 클라이언트), staging 훅 영상 4건 실제 생성 성공(E2E-ABC-B)"
+        "staging API 실행(화면 녹화 없음, 2026-11-29): 린트를 통과하는 스펙(과금 생성 구간 1개, 예상 15 크레딧)을 POST /v1/jobs 에 max_credits=1 로 보냄 → ANALYZING → 린트 통과 → GENERATING 에서 FAILED 'Estimated credits 15 exceed max_credits cap 1'. 생성 호출 0건(job_013f93494120)",
+        "먼저 보낸 자동 기획 요청은 린트 예외로 죽음(job_e0d487adf85d) → PR 50 에서 수정",
+        "한계: 서지컬 재시도와 스타일 프리셋은 실제 서버에서 돌리지 않음(tests/generation 5/5, 가짜 클라이언트). 참조 이미지가 있는 스펙은 상한 판정 전에 이미지 비용이 먼저 나가는 구조",
+        "실제 생성 근거: staging 훅 영상 4건 성공(E2E-ABC-B)"
       ],
-      "expectedVideo": "11a_local_fr010_generation.mp4"
+      "liveTarget": "staging",
+      "evidence": "report",
+      "video": null
     },
     {
       "id": "E2E-P08a",
@@ -863,7 +875,9 @@
         "실측 원가 $2.336 (호출 21건: 시나리오 5 · 콘티 3 · 훅 클립 4 · 본편 대본 1 · Inworld 음성 8), 프로젝트 prj_965ba913d4c6",
         "운영 서버(napda-backend)에서는 실행하지 않음. 두 서버는 같은 이미지(6229a73)와 같은 라운드로빈 설정"
       ],
-      "video": null
+      "video": null,
+      "evidence": "staging-substitute",
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-ABC-C",
@@ -1042,7 +1056,8 @@
         "API 리포트(영상 없음): tests/narration 2/2 · tests/integration 2/2 통과 — Inworld 합성 캐시·단어 정렬·LUFS 마스터링, Gate A → 렌더 통합",
         "실제 호출 확인: staging Inworld 음성 8건 성공, 완성 영상 -14.2 LUFS · 31.6초(E2E-ABC-B)"
       ],
-      "video": null
+      "video": null,
+      "evidence": "report"
     },
     {
       "id": "E2E-L12",
@@ -1132,7 +1147,9 @@
           "src": "./recordings/shots/09_staging_ui_navigation/08_dark_home.webp"
         }
       ],
-      "poster": "./recordings/shots/09_staging_ui_navigation/01_m_home.webp"
+      "poster": "./recordings/shots/09_staging_ui_navigation/01_m_home.webp",
+      "evidence": "staging-substitute",
+      "liveTarget": "staging"
     },
     {
       "id": "E2E-P08b",
@@ -1147,7 +1164,9 @@
         "/health: storage_backend=r2, ffmpeg·ffprobe·libx264·한글 폰트 준비, problems 0건",
         "한계: FFmpeg 는 별도 워커가 아니라 Cloud Run 컨테이너 안에서 실행됨. '워커 분리' 조건은 확인 대상이 아님"
       ],
-      "video": null
+      "video": null,
+      "evidence": "staging-substitute",
+      "liveTarget": "staging"
     }
   ]
 }
