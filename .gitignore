@@ -38,3 +38,6 @@ backend/data/templates/track_a/*
 *.blend1
 *.glb
 *.hdr
+frontend/playwright-report/
+frontend/test-results/
+frontend/.playwright/

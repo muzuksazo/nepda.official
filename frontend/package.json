@@ -10,7 +10,13 @@
     "lint": "oxlint src",
     "preview": "vite preview",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build",
+    "test:e2e": "playwright test",
+    "test:e2e:local": "playwright test --project=local",
+    "test:e2e:live": "playwright test --project=live",
+    "test:e2e:staging": "playwright test --project=staging",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:auth": "node e2e/save-auth.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
@@ -20,6 +26,7 @@
   },
   "devDependencies": {
     "@chromatic-com/storybook": "latest",
+    "@playwright/test": "1.65.1",
     "@storybook/addon-a11y": "^10.6.9",
     "@storybook/addon-docs": "^10.6.9",
     "@storybook/addon-mcp": "^10.6.9",
