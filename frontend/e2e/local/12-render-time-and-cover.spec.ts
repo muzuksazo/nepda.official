@@ -10,7 +10,7 @@ import {
 // 1) 만드는 중 화면이 지어낸 남은 시간·퍼센트 대신 "보통 걸리는 시간 + 지난 시간"을 보여 주는지
 // 2) 썸네일을 고르기 전의 영상에는 표지가 없고, 8/8 에서 고친 뒤 "완료"를 누르면 표지가 붙은 다음에 넘어가는지
 test(
-  '만드는 중 시간 안내 · 표지는 고른 뒤에만 붙고 완료가 끝까지 기다림',
+  '만드는 중 시간 안내 · 표지는 고른 뒤에만 붙고 완료가 끝까지 기다림 · 내 영상 카드 재생',
   { tag: ['@owner-me', '@owner-sangyoon', '@wizard', '@media', '@local'] },
   async ({ context, page, localEnv }) => {
     const iso = mintIsolatedUser(localEnv, { credits: 100, name: '시간·표지 테스터' });
@@ -80,6 +80,27 @@ test(
       test.info().annotations.push({ type: 'duration_after_cover', description: String(after.video.duration_sec) });
       expect(after.video.duration_sec - before).toBeCloseTo(0.4, 1);
       expect(after.thumbnail.headline_lines.join(' ')).toContain('표지 바꿈');
+    });
+
+    await test.step('내 영상: 완료 카드의 재생을 누르면 영상이 실제로 재생되고, 뒤로 가면 내 영상으로 돌아옴', async () => {
+      const playBtn = page.getByRole('button', { name: '초흡수 PVA 물걸레 스펀지 재생' }).first();
+      await expect(playBtn).toBeVisible({ timeout: 20_000 });
+      await playBtn.click();
+      await page.getByRole('heading', { name: '영상 확인' }).waitFor({ state: 'visible', timeout: 15_000 });
+      const video = page.locator('video').first();
+      await video.waitFor({ state: 'visible', timeout: 15_000 });
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, err: v.error?.code ?? null })), {
+          timeout: 20_000,
+        })
+        .toEqual({ paused: false, err: null });
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
+        .toBeGreaterThan(0.5);
+      await page.screenshot({ path: test.info().outputPath('02_playing_from_card.png') });
+
+      await page.getByRole('button', { name: '이전' }).click();
+      await page.getByRole('heading', { name: '내 영상' }).waitFor({ state: 'visible' });
     });
   },
 );

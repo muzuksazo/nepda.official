@@ -27,4 +27,15 @@ test('홈 통합 내 영상 캐러셀 & 내 영상 탭 (E2E-L03)', { tag: ['@own
     await page.getByRole('tab', { name: /완료/ }).click();
     await page.getByText('매직 방수 댐 테이프').first().waitFor({ state: 'visible' });
   });
+
+  await test.step('4. 완료 카드의 썸네일은 재생 버튼이고, 영상 파일이 없는 프로젝트는 이유를 알려 줌', async () => {
+    // 이 시드 프로젝트는 상태만 완료이고 영상 파일이 없다. 실제 재생은 12-render-time-and-cover 에서 확인한다.
+    const playBtn = page.getByRole('button', { name: '매직 방수 댐 테이프 재생' }).first();
+    await expect(playBtn).toBeVisible();
+    await playBtn.click();
+    const dialog = page.getByRole('dialog', { name: '영상을 불러오지 못했어요' });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await dialog.getByRole('button', { name: '닫기' }).click();
+    await page.getByRole('heading', { name: '내 영상' }).waitFor({ state: 'visible' });
+  });
 });

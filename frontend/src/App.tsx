@@ -551,6 +551,8 @@ export function App() {
   /** 표지를 붙인 시안·글자(프로젝트별). 같은 것을 두 번 붙이지 않으려고 기억한다. */
   const appliedCoverKeyRef = useRef<string | null>(null);
   const [isApplyingCover, setIsApplyingCover] = useState(false);
+  /** 내 영상 카드의 재생으로 7/8 에 들어왔다: 바로 재생하고, 뒤로 가면 내 영상으로 돌아간다 */
+  const [reviewFromPlay, setReviewFromPlay] = useState(false);
   /** 이번 세션에서 이미 본 시나리오 ID. 끊긴 생성 요청 뒤에 새로 붙은 시나리오를 가려내는 데 쓴다. */
   const knownScenarioIdsRef = useRef<Set<string>>(new Set());
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
@@ -558,6 +560,7 @@ export function App() {
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [videoUrl, setVideoUrl] = useState<string | undefined>(undefined);
   const [videoDownloadUrl, setVideoDownloadUrl] = useState<string | undefined>(undefined);
+  const [videoDurationSec, setVideoDurationSec] = useState<number | undefined>(undefined);
   const [deliverableThumb, setDeliverableThumb] = useState<DeliverableThumbnailState | null>(null);
   const [aiDisclosureGuide, setAiDisclosureGuide] = useState<string | undefined>(undefined);
   const [isDownloadingThumb, setIsDownloadingThumb] = useState(false);
@@ -809,6 +812,7 @@ export function App() {
     if (data.video?.stream_url) {
       setVideoUrl(data.video.stream_url);
       setVideoDownloadUrl(data.video.download_url ?? data.video.stream_url);
+      setVideoDurationSec(typeof data.video.duration_sec === 'number' ? data.video.duration_sec : undefined);
     }
     if (data.ai_disclosure?.instagram_guide) {
       setAiDisclosureGuide(data.ai_disclosure.instagram_guide);
@@ -896,6 +900,7 @@ export function App() {
     setUploadFiles([]);
     setVideoUrl(undefined);
     setVideoDownloadUrl(undefined);
+    setVideoDurationSec(undefined);
     setDeliverableThumb(null);
     setAiDisclosureGuide(undefined);
     setThumbError(null);
@@ -1057,11 +1062,14 @@ export function App() {
   );
 
   const openExistingProject = useCallback(
-    async (pid: string, target: 'continue' | 'download') => {
+    async (pid: string, target: 'continue' | 'download' | 'play') => {
+      // download · play 는 완성 영상이 꼭 있어야 한다. 없으면 이유를 알려 주고 멈춘다.
+      const needsVideo = target !== 'continue';
+      setReviewFromPlay(target === 'play');
       try {
         const res = await getProjectV1ProjectsProjectIdGet(pid);
         if (res.status !== 200) {
-          if (target === 'download') {
+          if (needsVideo) {
             setInfoSheet({
               title: '영상을 불러오지 못했어요',
               description: '프로젝트 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
@@ -1132,7 +1140,7 @@ export function App() {
           setGuideScenes(undefined);
         }
 
-        if (proj.status === 'DELIVERABLE_READY' || target === 'download') {
+        if (proj.status === 'DELIVERABLE_READY' || needsVideo) {
           try {
             const deliv = await getDeliverablesV1ProjectsProjectIdDeliverablesGet(pid);
             if (deliv.status === 200 && deliv.data.video?.stream_url) {
@@ -1142,7 +1150,7 @@ export function App() {
               return;
             }
           } catch (delivErr) {
-            if (target === 'download') {
+            if (needsVideo) {
               const detail =
                 delivErr instanceof NapdaApiError && delivErr.status === 404
                   ? '아직 완성된 영상이 없거나 보관 기간(7일)이 지나 내려받을 수 없어요.'
@@ -1154,7 +1162,7 @@ export function App() {
               return;
             }
           }
-          if (target === 'download') {
+          if (needsVideo) {
             setInfoSheet({
               title: '영상을 불러오지 못했어요',
               description: '아직 완성된 영상이 준비되지 않았어요. 잠시 후 다시 확인해 주세요.',
@@ -1358,6 +1366,7 @@ export function App() {
       setUploadFiles(files);
       setVideoUrl(undefined);
       setVideoDownloadUrl(undefined);
+      setVideoDurationSec(undefined);
       setDeliverableThumb(null);
       setThumbError(null);
       const renderStartedAt = Date.now();
@@ -2282,7 +2291,10 @@ export function App() {
             setCreationStep(null);
             setActiveTab('home');
           }}
-          onViewVideo={() => setCreationStep('review')}
+          onViewVideo={() => {
+            setReviewFromPlay(false);
+            setCreationStep('review');
+          }}
           onRetry={() => {
             if (uploadFiles.length === 0) {
               setCreationStep('upload');
@@ -2304,8 +2316,16 @@ export function App() {
       screen = (
         <VideoReviewScreen
           videoUrl={videoUrl}
+          autoPlay={reviewFromPlay}
+          durationSec={videoDurationSec}
           onBack={() => {
             renderPollCancelRef.current?.();
+            if (reviewFromPlay) {
+              // 내 영상에서 재생만 보러 온 경우: 제작 단계로 보내지 않고 왔던 곳으로 돌려보낸다
+              setReviewFromPlay(false);
+              setCreationStep(null);
+              return;
+            }
             setCreationStep('upload');
           }}
           onMakeThumbnail={() => setCreationStep('thumbnail')}
@@ -2474,6 +2494,9 @@ export function App() {
           onDownloadAgain={(id) => {
             void openExistingProject(id, 'download');
           }}
+          onPlay={(id) => {
+            void openExistingProject(id, 'play');
+          }}
           onDelete={(ids) => {
             void handleDeleteProjects(ids);
           }}
@@ -2545,6 +2568,9 @@ export function App() {
           }}
           onDownloadAgain={(id) => {
             void openExistingProject(id, 'download');
+          }}
+          onPlay={(id) => {
+            void openExistingProject(id, 'play');
           }}
           onNavigate={handleNavigate}
           onSeeAllMyVideos={() => {

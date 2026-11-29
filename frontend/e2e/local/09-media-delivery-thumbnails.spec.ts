@@ -120,7 +120,8 @@ test('썸네일 4종 안전 영역 · 서명 URL Range 스트리밍 · 변조 �
       .filter({ hasText: '초흡수 PVA 미디어 테스트' })
       .first();
     await card.scrollIntoViewIfNeeded();
-    await card.getByRole('button').first().click();
+    // 카드에는 이제 버튼이 둘이다: 썸네일의 재생, 오른쪽 아래의 다시 받기. 8/8 로 가는 것은 다시 받기다.
+    await card.getByRole('button', { name: /다시 받기$/ }).click();
 
     await page.getByRole('heading', { name: '썸네일·내려받기' }).waitFor({ state: 'visible', timeout: 15_000 });
     await page.waitForFunction(
