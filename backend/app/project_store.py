@@ -1312,18 +1312,40 @@ class ProjectStore:
                     stage,
                     COUNT(*) AS calls,
                     COALESCE(SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END), 0) AS cache_hits,
+                    COUNT(DISTINCT NULLIF(project_id, '')) AS project_count,
                     COALESCE(SUM(input_tokens), 0) AS input_tokens,
                     COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
                     COALESCE(SUM(thinking_tokens), 0) AS thinking_tokens,
                     MAX(media_unit) AS media_unit,
                     COALESCE(SUM(media_qty), 0.0) AS media_qty,
                     COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd,
                     COALESCE(SUM(CASE WHEN estimated_cost_usd IS NULL AND cache_hit = 0 THEN 1 ELSE 0 END), 0) AS unpriced_calls,
+                    COALESCE(SUM(latency_ms), 0) AS total_latency_ms,
                     COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms
                 FROM api_usage_events
                 WHERE created_at >= ?
                 GROUP BY stage
                 ORDER BY estimated_cost_usd DESC, calls DESC
+                """,
+                (since_iso,),
+            ).fetchall()
+
+            cycle_rows = conn.execute(
+                """
+                SELECT
+                    e.project_id,
+                    MAX(p.status) AS project_status,
+                    MAX(p.selected_types_json) AS selected_types_json,
+                    GROUP_CONCAT(DISTINCT NULLIF(e.hook_type, '')) AS hook_types,
+                    COUNT(*) AS calls,
+                    COALESCE(SUM(e.cached_tokens), 0) AS cached_tokens,
+                    COALESCE(SUM(e.estimated_cost_usd), 0.0) AS estimated_cost_usd,
+                    COALESCE(SUM(e.latency_ms), 0) AS total_latency_ms
+                FROM api_usage_events e
+                LEFT JOIN projects p ON p.id = e.project_id
+                WHERE e.created_at >= ? AND e.project_id IS NOT NULL AND e.project_id != ''
+                GROUP BY e.project_id
                 """,
                 (since_iso,),
             ).fetchall()
@@ -1427,19 +1449,119 @@ class ProjectStore:
 
         by_stage: List[Dict[str, Any]] = []
         for r in stage_rows:
+            calls = int(r["calls"] or 0)
+            p_cnt = int(r["project_count"] or 0)
+            est = round(float(r["estimated_cost_usd"] or 0.0), 6)
+            total_lat = int(r["total_latency_ms"] or 0)
             by_stage.append(
                 {
                     "stage": r["stage"],
-                    "calls": int(r["calls"] or 0),
+                    "calls": calls,
                     "cache_hits": int(r["cache_hits"] or 0),
+                    "project_count": p_cnt,
+                    "cached_tokens": int(r["cached_tokens"] or 0),
                     "input_tokens": int(r["input_tokens"] or 0),
                     "output_tokens": int(r["output_tokens"] or 0),
                     "thinking_tokens": int(r["thinking_tokens"] or 0),
                     "media_unit": r["media_unit"],
                     "media_qty": round(float(r["media_qty"] or 0.0), 3),
-                    "estimated_cost_usd": round(float(r["estimated_cost_usd"] or 0.0), 6),
+                    "estimated_cost_usd": est,
+                    "avg_calls_per_project": round(calls / p_cnt, 2) if p_cnt > 0 else float(calls),
+                    "avg_cost_per_call_usd": round(est / calls, 6) if calls > 0 else 0.0,
+                    "avg_cost_per_project_usd": round(est / p_cnt, 6) if p_cnt > 0 else est,
                     "unpriced_calls": int(r["unpriced_calls"] or 0),
+                    "total_latency_ms": total_lat,
                     "avg_latency_ms": int(round(float(r["avg_latency_ms"] or 0.0))),
+                    "avg_latency_ms_per_project": int(round(total_lat / p_cnt)) if p_cnt > 0 else total_lat,
+                }
+            )
+
+        cycle_buckets: Dict[str, List[Dict[str, Any]]] = {}
+        all_cycle_items: List[Dict[str, Any]] = []
+        for r in cycle_rows:
+            hook_vals = list(
+                dict.fromkeys(
+                    x.strip().upper()
+                    for x in str(r["hook_types"] or "").split(",")
+                    if x and x.strip()
+                )
+            )
+            if len(hook_vals) == 1 and hook_vals[0] in {"A", "B", "C"}:
+                track_key = hook_vals[0]
+            elif len(hook_vals) > 1:
+                track_key = "MIXED"
+            else:
+                track_key = "UNKNOWN"
+                raw_sel = r["selected_types_json"]
+                if raw_sel:
+                    try:
+                        parsed_sel = json.loads(raw_sel)
+                        if isinstance(parsed_sel, list) and len(parsed_sel) == 1:
+                            cand = str(parsed_sel[0] or "").strip().upper()
+                            if cand in {"A", "B", "C"}:
+                                track_key = cand
+                    except ValueError:
+                        pass
+
+            item = {
+                "completed": str(r["project_status"] or "").upper() == "DELIVERABLE_READY",
+                "calls": int(r["calls"] or 0),
+                "cached_tokens": int(r["cached_tokens"] or 0),
+                "cost": float(r["estimated_cost_usd"] or 0.0),
+                "latency_ms": int(r["total_latency_ms"] or 0),
+            }
+            all_cycle_items.append(item)
+            cycle_buckets.setdefault(track_key, []).append(item)
+
+        cycle_track_meta = [
+            ("ALL", "전체 평균"),
+            ("A", "A안 (무맥락 반전)"),
+            ("B", "B안 (정보 훅)"),
+            ("C", "C안 (직관 증명)"),
+            ("MIXED", "복합 트랙"),
+            ("UNKNOWN", "미분류"),
+        ]
+        by_cycle: List[Dict[str, Any]] = []
+        for track_key, label in cycle_track_meta:
+            items = all_cycle_items if track_key == "ALL" else cycle_buckets.get(track_key, [])
+            if not items:
+                continue
+            p_cnt = len(items)
+            comp_items = [x for x in items if x["completed"]]
+            comp_cnt = len(comp_items)
+            total_cost = sum(x["cost"] for x in items)
+            comp_total_cost = sum(x["cost"] for x in comp_items)
+            by_cycle.append(
+                {
+                    "track": track_key,
+                    "label": label,
+                    "project_count": p_cnt,
+                    "completed_cycles": comp_cnt,
+                    "total_cost_usd": round(total_cost, 6),
+                    "avg_cost_per_project_usd": round(total_cost / p_cnt, 6),
+                    "completed_total_cost_usd": round(comp_total_cost, 6),
+                    "avg_cost_per_completed_cycle_usd": round(comp_total_cost / comp_cnt, 6)
+                    if comp_cnt > 0
+                    else None,
+                    "min_completed_cycle_cost_usd": round(min(x["cost"] for x in comp_items), 6)
+                    if comp_cnt > 0
+                    else None,
+                    "max_completed_cycle_cost_usd": round(max(x["cost"] for x in comp_items), 6)
+                    if comp_cnt > 0
+                    else None,
+                    "avg_calls_per_completed_cycle": round(
+                        sum(x["calls"] for x in comp_items) / comp_cnt, 2
+                    )
+                    if comp_cnt > 0
+                    else None,
+                    "avg_latency_ms_per_completed_cycle": int(
+                        round(sum(x["latency_ms"] for x in comp_items) / comp_cnt)
+                    )
+                    if comp_cnt > 0
+                    else None,
+                    "avg_cached_tokens_per_project": int(
+                        round(sum(x["cached_tokens"] for x in items) / p_cnt)
+                    ),
                 }
             )
 
@@ -1510,6 +1632,7 @@ class ProjectStore:
 
         return {
             "totals": totals,
+            "by_cycle": by_cycle,
             "by_provider_model": by_provider_model,
             "by_stage": by_stage,
             "recent_projects": recent_projects,

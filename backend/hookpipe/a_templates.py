@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
@@ -38,6 +39,16 @@ CAPTION_MAX_CHARS = 22
 MAX_SYLLABLES_PER_SEC = 6.5
 MIN_FRONT_SYLLABLES_PER_SEC = 3.5
 MAX_CRITIC_REVISIONS = 2
+
+OVERLAP_PARAPHRASE_MAP: Dict[str, str] = {
+    "테이프": "접착띠",
+    "우산": "천막",
+    "스펀지": "폼 블록",
+    "컵": "용기",
+    "도미노": "블록",
+    "물티슈": "시트",
+    "칫솔": "브러시",
+}
 
 RESKIN_CLICHES = ("속보입니다", "속보 입니다", "단 한 집만", "온 동네")
 PAYOFF_CLICHES = ("딱 좋아요", "가성비 끝장", "가성비도 끝장", "강력 추천", "소개합니다", "꿀팁 공유")
@@ -614,9 +625,9 @@ def _clean_caption_cues(raw_cues: Any) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def _format_template_catalog_lines(templates: List[Dict[str, Any]]) -> List[str]:
+def _format_template_catalog_lines(templates: Sequence[Dict[str, Any]]) -> List[str]:
     lines: List[str] = []
-    for t in templates:
+    for t in sorted(templates, key=lambda item: str(item.get("template_id") or "")):
         front = sum(float(b.get("duration_sec") or 0) for b in t["beats"])
         story = " / ".join(str(b.get("narration") or "").strip() for b in t["beats"] if b.get("narration"))
         cues: List[str] = []
@@ -665,6 +676,120 @@ def _catalog_prompt(
         )
     if feedback:
         lines += ["", "직전 결과가 아래 규칙을 어겼습니다. 고쳐서 다시 써 주세요:", feedback]
+    return "\n".join(lines)
+
+
+def _build_static_catalog_system(
+    base_system: str,
+    all_templates: Sequence[Dict[str, Any]],
+    *,
+    ai_landing: bool,
+) -> str:
+    """정적 카탈로그 + 출력 모드 + 규칙을 system_instruction 에 고정해 Vertex Implicit Prompt Caching 히트를 보장한다."""
+    sorted_templates = sorted(all_templates, key=lambda t: str(t.get("template_id") or ""))
+    if ai_landing:
+        mode_spec = (
+            f"- AI 착지 클립 포함 모드 (`hook_a_ai_landing=True`): Beat 1 나레이션/자막(2~3개) + "
+            f"twist_callback_line + {LANDING_MIN_SEC:g}~{LANDING_MAX_SEC:g}초 단일 컷 landing을 작성하세요. "
+            f"(총 훅 길이 {AI_LANDING_MIN_TOTAL_SEC:g}~{AI_LANDING_MAX_TOTAL_SEC:g}초)"
+        )
+    else:
+        mode_spec = (
+            f"- 실물 본편 직접 컷 모드 (`hook_a_ai_landing=False`): AI 착지 클립을 만들지 않습니다. "
+            f"템플릿 Beat 1(85~95% 채운 나레이션 + 2~3개 타임드 front_caption_cues) + 0.3초 정지({DIRECT_MIN_SEC:g}~{DIRECT_MAX_SEC:g}초) 뒤 "
+            "실제 촬영본 본편 첫 대사로 이어지는 재치 있는 twist_callback_line 한 문장을 작성하세요."
+        )
+    sections = [
+        base_system.strip(),
+        "",
+        "사용 가능한 Track A 템플릿 목록:",
+        *_format_template_catalog_lines(sorted_templates),
+        "",
+        "출력 모드:",
+        mode_spec,
+    ]
+    return "\n".join(sections)
+
+
+def _plan_user_prompt(product: Dict[str, Any], *, excluded_template_ids: Sequence[str] = ()) -> str:
+    """제품별 동적 정보만 담은 Planner 사용자 프롬프트."""
+    facts = [str(f) for f in (product.get("verified_facts") or []) if str(f).strip()]
+    lines = [f"제품명: {product.get('name', '')}"]
+    if product.get("brand"):
+        lines.append(f"브랜드: {product.get('brand')}")
+    if product.get("category"):
+        lines.append(f"카테고리: {product.get('category')}")
+    lines += [
+        "검증된 사실 (verified_facts — 이 밖의 주장·수치·과장 금지):",
+        *[f"- [F{i:02d}] {f}" for i, f in enumerate(facts, 1)],
+    ]
+    excluded = [str(t).strip() for t in excluded_template_ids if str(t).strip()]
+    if excluded:
+        lines.append(f"이미 사용한 템플릿 제외: {', '.join(excluded)}")
+    return "\n".join(lines)
+
+
+def _revise_user_prompt(
+    product: Dict[str, Any],
+    current_plan: Dict[str, Any],
+    template: Optional[Dict[str, Any]],
+    *,
+    det_errors: Sequence[str] = (),
+    critic_verdict: Optional[Dict[str, Any]] = None,
+    overlap_leaks: Sequence[str] = (),
+    excluded_template_ids: Sequence[str] = (),
+    ai_landing: bool = False,
+) -> str:
+    """정적 카탈로그를 제외한 동적 수정 요청 사용자 프롬프트."""
+    facts = [str(f) for f in (product.get("verified_facts") or []) if str(f).strip()]
+    lines = [f"제품명: {product.get('name', '')}"]
+    if product.get("brand"):
+        lines.append(f"브랜드: {product.get('brand')}")
+    if product.get("category"):
+        lines.append(f"카테고리: {product.get('category')}")
+    lines += [
+        "검증된 사실 (verified_facts):",
+        *[f"- [F{i:02d}] {f}" for i, f in enumerate(facts, 1)],
+    ]
+    excluded = [str(t).strip() for t in excluded_template_ids if str(t).strip()]
+    if excluded:
+        lines.append(f"이미 사용한 템플릿 제외: {', '.join(excluded)}")
+    lines += [
+        "",
+        "현재 초안 JSON:",
+        json.dumps(current_plan, ensure_ascii=False, indent=2),
+        "",
+    ]
+    if template is not None:
+        front_dur = sum(float(b.get("duration_sec") or 0) for b in template["beats"] if b.get("clip"))
+        if front_dur > 0:
+            target_min = int(round(front_dur * 4.5))
+            target_max = int(round(front_dur * 6.2))
+            lines.append(
+                f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 → front_narration 목표 길이: 약 {target_min}~{target_max}음절 "
+                f"(85~95% 채움, 최대 {MAX_SYLLABLES_PER_SEC:g}음절/초)."
+            )
+    if det_errors:
+        lines += ["", "결정론적 규칙 위반 (모두 수정 필수):", *[f"- {e}" for e in det_errors]]
+    if overlap_leaks:
+        lines += [
+            "",
+            "겹치는 템플릿 소재 단어 바꿔쓰기 지시 (템플릿 ID는 그대로 유지!):",
+            f"- Beat 1 front_narration 및 front_caption_cues 에서 [{', '.join(overlap_leaks)}] 단어를 "
+            "자연스럽게 바꿔 쓰세요 (예: '테이프' → '접착띠' 또는 '한 겹씩').",
+        ]
+    if critic_verdict:
+        defects = [str(d) for d in (critic_verdict.get("defects") or []) if str(d).strip()]
+        fix_inst = str(critic_verdict.get("fix_instructions") or "").strip()
+        if defects:
+            lines += ["", "비평가(Critic) 지적 결함:", *[f"- {d}" for d in defects]]
+        if fix_inst:
+            lines += ["", f"비평가(Critic) 수정 지시:\n{fix_inst}"]
+    lines += [
+        "",
+        f"모드: {'AI 착지 클립 포함(landing 3.5~4.5초 단일 컷 필수)' if ai_landing else '실물 본편 직접 컷(landing 없음, twist_callback_line 필수)'}.",
+        "위 모든 결함을 수정한 완전한 JSON을 반환하세요.",
+    ]
     return "\n".join(lines)
 
 
@@ -816,6 +941,232 @@ def _revise_prompt(
         "위 모든 결함을 수정한 완전한 JSON을 반환하세요.",
     ]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# 0-Cost Deterministic Algebraic Repairer (V_det)
+# ---------------------------------------------------------------------------
+
+
+def _strip_emojis_and_tidy(text: str) -> str:
+    cleaned = EMOJI_RE.sub("", str(text or ""))
+    lines = [" ".join(ln.split()) for ln in cleaned.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def _wrap_caption_to_budget(
+    text: str,
+    *,
+    max_chars: int = CAPTION_MAX_CHARS,
+    max_lines: int = 2,
+) -> str:
+    """자막을 이모지 제거 후 max_lines줄 이하·한 줄 max_chars자 이하로 멱등하게 줄바꿈한다."""
+    cleaned = EMOJI_RE.sub("", str(text or "")).replace("**", "")
+    lines = [" ".join(ln.split()) for ln in cleaned.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        return ""
+    if max_lines <= 0 or max_chars <= 0:
+        return ""
+    if len(lines) <= max_lines and all(len(ln) <= max_chars for ln in lines):
+        return "\n".join(lines)
+
+    flat = " ".join(lines)
+    if max_lines == 1:
+        return flat[:max_chars].rstrip()
+
+    raw_words = flat.split()
+    tokens: List[str] = []
+    for word in raw_words:
+        if len(word) <= max_chars:
+            tokens.append(word)
+        else:
+            for idx in range(0, len(word), max_chars):
+                tokens.append(word[idx : idx + max_chars])
+
+    if not tokens:
+        return ""
+
+    # Balanced 2-line split at word boundary closest to midpoint when all tokens fit cleanly
+    if max_lines == 2 and len(tokens) >= 2:
+        best_pair: Optional[Tuple[str, str]] = None
+        best_score: Optional[Tuple[int, int]] = None
+        for split_idx in range(1, len(tokens)):
+            l1 = " ".join(tokens[:split_idx])
+            l2 = " ".join(tokens[split_idx:])
+            if len(l1) <= max_chars and len(l2) <= max_chars:
+                diff = abs(len(l1) - len(l2))
+                score = (diff, -len(l1))
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_pair = (l1, l2)
+        if best_pair is not None:
+            return f"{best_pair[0]}\n{best_pair[1]}"
+
+    # General greedy packing across up to max_lines, trimming safely if total > max_chars * max_lines
+    packed: List[str] = []
+    cur = ""
+    for tok in tokens:
+        candidate = f"{cur} {tok}".strip() if cur else tok
+        if len(candidate) <= max_chars:
+            cur = candidate
+            continue
+        if len(packed) < max_lines - 1:
+            if cur:
+                packed.append(cur)
+                cur = tok[:max_chars]
+            else:
+                packed.append(tok[:max_chars])
+                cur = ""
+        else:
+            if cur:
+                rem = max_chars - len(cur) - 1
+                if rem > 0:
+                    cur = f"{cur} {tok[:rem]}".rstrip()
+            else:
+                cur = tok[:max_chars]
+            break
+
+    if cur and len(packed) < max_lines:
+        packed.append(cur[:max_chars].rstrip())
+
+    return "\n".join(ln for ln in packed[:max_lines] if ln)
+
+
+def _replace_overlap_word(text: str, word: str, replacement: str) -> Tuple[str, bool]:
+    if not text or not word:
+        return text, False
+    pattern = re.compile(re.escape(word), flags=re.IGNORECASE)
+    if not pattern.search(text):
+        return text, False
+    updated = pattern.sub(replacement, text)
+    return updated, updated != text
+
+
+def repair_plan_deterministically(
+    plan: Dict[str, Any],
+    template: Optional[Dict[str, Any]],
+    product: Dict[str, Any],
+    *,
+    paraphrase_overlaps: bool = True,
+) -> Tuple[Dict[str, Any], List[str]]:
+    """0원 결정론적 대수 수선기(V_det): 이모지·자막 줄/글자 예산·겹치는 일반명사·큐 개수를 멱등하게 교정한다."""
+    repaired = copy.deepcopy(plan)
+    repair_log: List[str] = []
+
+    # 1) Strip emojis from narration, callback, cues, and landing fields
+    for field in ("front_narration", "twist_callback_line"):
+        raw_val = repaired.get(field)
+        if isinstance(raw_val, str) and EMOJI_RE.search(raw_val):
+            repaired[field] = _strip_emojis_and_tidy(raw_val)
+            repair_log.append(f"strip_emoji:{field}")
+
+    raw_cues = repaired.get("front_caption_cues")
+    cues: List[str] = [str(c) for c in raw_cues] if isinstance(raw_cues, list) else []
+    stripped_cues: List[str] = []
+    emoji_in_cues = False
+    for c in cues:
+        if EMOJI_RE.search(c):
+            emoji_in_cues = True
+        cleaned_c = _strip_emojis_and_tidy(c)
+        if cleaned_c:
+            stripped_cues.append(cleaned_c)
+    if emoji_in_cues:
+        repair_log.append("strip_emoji:front_caption_cues")
+    cues = stripped_cues
+
+    landing = repaired.get("landing")
+    if isinstance(landing, dict):
+        for lfield in ("visual", "narration", "caption"):
+            lval = landing.get(lfield)
+            if isinstance(lval, str) and EMOJI_RE.search(lval):
+                landing[lfield] = _strip_emojis_and_tidy(lval)
+                repair_log.append(f"strip_emoji:landing.{lfield}")
+
+    # 2) Paraphrase template-inherent overlapping common nouns ONLY (never mask strict_spoilers!)
+    overlapping_words: List[str] = []
+    if template is not None:
+        taboo = [str(w) for w in (repaired.get("product_taboo_keywords") or [])] + [
+            str((product or {}).get("name") or "")
+        ]
+        _, overlapping_words = _split_taboo_keywords(product, taboo, template)
+        if paraphrase_overlaps:
+            for word in overlapping_words:
+                replacement = OVERLAP_PARAPHRASE_MAP.get(word) or OVERLAP_PARAPHRASE_MAP.get(word.strip())
+                if not replacement:
+                    continue
+                narr = str(repaired.get("front_narration") or "")
+                new_narr, changed_narr = _replace_overlap_word(narr, word, replacement)
+                if changed_narr:
+                    repaired["front_narration"] = new_narr
+                    repair_log.append(f"overlap_paraphrase:front_narration:{word}->{replacement}")
+                new_cues: List[str] = []
+                changed_cues = False
+                for c in cues:
+                    nc, ch = _replace_overlap_word(c, word, replacement)
+                    if ch:
+                        changed_cues = True
+                    new_cues.append(nc)
+                if changed_cues:
+                    cues = new_cues
+                    repair_log.append(f"overlap_paraphrase:front_caption_cues:{word}->{replacement}")
+
+    # 3) Wrap every caption cue & landing.caption to <= 2 lines, <= 22 chars/line
+    wrapped_cues: List[str] = []
+    wrap_changed = False
+    for c in cues:
+        wc = _wrap_caption_to_budget(c)
+        if wc != c:
+            wrap_changed = True
+        if wc:
+            wrapped_cues.append(wc)
+    if wrap_changed:
+        repair_log.append("wrap_caption:front_caption_cues")
+    cues = wrapped_cues
+
+    if isinstance(landing, dict) and isinstance(landing.get("caption"), str):
+        orig_lcap = landing["caption"]
+        wrapped_lcap = _wrap_caption_to_budget(orig_lcap)
+        if wrapped_lcap != orig_lcap:
+            landing["caption"] = wrapped_lcap
+            repair_log.append("wrap_caption:landing.caption")
+
+    # 4) Enforce 2..3 non-empty front_caption_cues when template is known
+    if template is not None:
+        if len(cues) > 3:
+            cues = cues[:3]
+            repair_log.append("trim_cues:3")
+        elif len(cues) < 2:
+            fallback_pool: List[str] = []
+            for b in template.get("beats") or []:
+                if not isinstance(b, dict) or b.get("hold"):
+                    continue
+                b_cues = b.get("caption_cues")
+                if isinstance(b_cues, list) and b_cues:
+                    fallback_pool.extend(str(item or "") for item in b_cues)
+                elif b.get("caption"):
+                    fallback_pool.append(str(b.get("caption") or ""))
+            padded = False
+            for fb in fallback_pool:
+                if len(cues) >= 2:
+                    break
+                cand = _strip_emojis_and_tidy(fb)
+                if paraphrase_overlaps:
+                    for word in overlapping_words:
+                        replacement = OVERLAP_PARAPHRASE_MAP.get(word) or OVERLAP_PARAPHRASE_MAP.get(word.strip())
+                        if replacement:
+                            cand, _ = _replace_overlap_word(cand, word, replacement)
+                cand = _wrap_caption_to_budget(cand)
+                if cand and cand not in cues:
+                    cues.append(cand)
+                    padded = True
+            if padded:
+                repair_log.append("pad_cues:template_default")
+
+    if isinstance(repaired.get("front_caption_cues"), list) or cues:
+        repaired["front_caption_cues"] = cues
+
+    return repaired, repair_log
 
 
 # ---------------------------------------------------------------------------
@@ -1207,14 +1558,32 @@ def make_template_scenario(
         schema=plan_schema,
     )
 
+    static_plan_system = _build_static_catalog_system(
+        PLAN_SYSTEM, catalog["templates"], ai_landing=ai_landing
+    )
+    static_revise_system = _build_static_catalog_system(
+        REVISE_SYSTEM, catalog["templates"], ai_landing=ai_landing
+    )
+    active_used = {tid for tid in used if tid in templates}
+    excluded_ids = sorted(active_used) if len(active_used) < len(templates) else []
+
     # Stage 1: Plan (Neon)
-    current_plan = plan_fn(PLAN_SYSTEM, _plan_prompt(product, choices, ai_landing=ai_landing))
+    current_plan = plan_fn(
+        static_plan_system,
+        _plan_user_prompt(product, excluded_template_ids=excluded_ids),
+    )
     last_errors: List[str] = []
     revisions_cap = max(0, int(max_revisions))
 
     for rev in range(revisions_cap + 1):
         tid = str(current_plan.get("template_id") or "").strip()
         template = templates.get(tid)
+        current_plan, repair_log = repair_plan_deterministically(
+            current_plan,
+            template,
+            product,
+            paraphrase_overlaps=(critic is None),
+        )
         det_errors: List[str] = []
         overlap_leaks: List[str] = []
         scenario: Optional[Dict[str, Any]] = None
@@ -1234,6 +1603,8 @@ def make_template_scenario(
                 template=template,
                 product=product,
             )
+            if excluded_ids and tid in excluded_ids:
+                det_errors.append(f"이미 사용한 템플릿은 제외해야 합니다: {tid!r}")
             _, overlapping_words = _split_taboo_keywords(product, taboo, template)
             overlap_leaks = _overlapping_leaks_in_front(scenario, overlapping_words)
             needs_paraphrase = bool(overlap_leaks) and rev < revisions_cap
@@ -1241,13 +1612,16 @@ def make_template_scenario(
             # 규칙 검사를 통과하면 비평 게이트 없이 바로 쓴다 (시나리오 대기 시간 단축, 2026-11-29).
             # 마지막 수정 차례에서는 겹치는 단어가 남아 있어도 규칙만 통과하면 실시간 생성으로 넘기지 않고 이 기획을 쓴다
             if not det_errors and not needs_paraphrase:
-                scenario["ad_spec"]["critic_verdict"] = {
+                verdict_payload: Dict[str, Any] = {
                     "passed": True,
                     "skipped": True,
                     "scores": {},
                     "defects": [],
                     "revisions": rev,
                 }
+                if repair_log:
+                    verdict_payload["det_repairs"] = repair_log
+                scenario["ad_spec"]["critic_verdict"] = verdict_payload
                 return {"scenarios": [scenario]}
 
             # Stage 2: Critic Gate (Neon) — 규칙에 걸렸을 때만 불러서 고칠 점을 받는다
@@ -1266,12 +1640,15 @@ def make_template_scenario(
             )
             critic_passed = bool(verdict.get("passed"))
             defects = [str(d) for d in (verdict.get("defects") or []) if str(d).strip()]
-            scenario["ad_spec"]["critic_verdict"] = {
+            verdict_payload = {
                 "passed": critic_passed,
                 "scores": dict(verdict.get("scores") or {}),
                 "defects": defects,
                 "revisions": rev,
             }
+            if repair_log:
+                verdict_payload["det_repairs"] = repair_log
+            scenario["ad_spec"]["critic_verdict"] = verdict_payload
             last_errors = [*det_errors, *overlap_leaks, *defects]
 
         if rev >= revisions_cap:
@@ -1279,15 +1656,15 @@ def make_template_scenario(
 
         # Stage 3: Execute / Revise (Hydrogen)
         current_plan = exec_fn(
-            REVISE_SYSTEM,
-            _revise_prompt(
+            static_revise_system,
+            _revise_user_prompt(
                 product,
-                choices,
                 current_plan,
                 template,
                 det_errors=det_errors,
                 critic_verdict=verdict,
                 overlap_leaks=overlap_leaks,
+                excluded_template_ids=excluded_ids,
                 ai_landing=ai_landing,
             ),
         )

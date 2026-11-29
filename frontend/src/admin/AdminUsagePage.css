@@ -833,3 +833,16 @@
   font-weight: 700;
   color: var(--n-muted);
 }
+
+.napda-admin-val-strong {
+  font-weight: 700;
+  color: var(--n-ink);
+}
+
+.napda-admin-cycle-all-row {
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.napda-admin-cycle-all-row td {
+  border-bottom: 2px solid var(--n-line, rgba(20, 21, 24, 0.16));
+}

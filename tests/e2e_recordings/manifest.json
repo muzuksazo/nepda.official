@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-28",
+  "updatedAt": "2026-11-29",
   "commit": "c4a2901",
   "repoUrl": "https://github.com/muzuksazo/nepda.official",
   "planDocPath": "tests/E2E_TEST_PLAN.md",
@@ -133,6 +133,110 @@
         "backend/data/templates/track_a/manifest.json 전수(10/10) 동적 로드 — 향후 신규 템플릿 추가 시 자동 검증 포함",
         "전 10종 FFprobe 코덱/지오메트리(h264 · yuv420p · 9:16 세로 · 2~30초 · <=12MB · manifest 길이 오차 <=0.35s) + FFmpeg 1080×1920 트림/스케일 호환 통과",
         "전 10종 실 스토리보드 추출 API(POST /storyboard 200) 40장 540×675 PNG(>5KB) + 한글 자막(내부 ID·CTA 누수 0건) 검증 (tests/storyboards/test_track_a_all_templates_matrix.py 6/6 PASS)"
+      ]
+    },
+    {
+      "id": "E2E-P09",
+      "domain": "creation",
+      "title": "실서버 Track A 6종 템플릿 다양성 · 엣지케이스 매트릭스 요약",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · 6종 다양성",
+      "video": null,
+      "checks": [
+        "스테이징(napda-backend-staging) 실호출 8케이스(7개 이종 제품 + Round 2 '더 뽑기' 중복 제거): 활성 템플릿 6/6 전수 히트(unique_templates_hit_first7=6/6), 기대 템플릿 적중 6/6 (100.0%), Round 2 중복 제거 통과(a_jet_umbrella_3d → a_dam_tape_3d)",
+        "0-10s 훅 내레이션·자막 스포일러 토큰 0/8건(0 tokens), V_det 1-pass 통과 8/8 (100.0%, revisions=0), 시나리오 평균 원가 $0.040975 · 평균 지연 58.433s",
+        "4종 풀 렌더 1080×1920 QC_READY (-14.0~-14.2 LUFS · tail 2s -39.4~-40.2 dB · 평균 사이클 원가 $0.067511 · 전체 스위트 총합 $0.426585) — 개별 풀 영상은 E2E-P09a~E2E-P09d 카드에서 전편 재생 가능",
+        "비차단 관찰(MVP): ProductCategory Enum(living|kitchen|stationery)이 fashion/tech/pet 요청 시 422 반환(매핑 후 검증 완료), 스테이징 CPU FFmpeg 풀 사이클 평균 지연 494.201s"
+      ]
+    },
+    {
+      "id": "E2E-P09a",
+      "domain": "creation",
+      "title": "실서버 Track A 풀 영상 · 3D 물리 (제트우산 · 방풍 장우산)",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · 3D 물리",
+      "durationSec": 25.8,
+      "sizeKb": 2532,
+      "video": "./recordings/13a_live_track_a_jet_umbrella.mp4",
+      "poster": "./recordings/shots/13_live_track_a_diversity/02_case2_jet_umbrella_endcard.webp",
+      "screenshots": [
+        { "label": "Case 2 · 제트우산 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/01_case2_jet_umbrella_contact.webp" },
+        { "label": "Case 2 · 제트우산 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/02_case2_jet_umbrella_endcard.webp" }
+      ],
+      "checks": [
+        "원본 25.8s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,532 KB) · 프로젝트 prj_95d576c3096b · 템플릿 a_jet_umbrella_3d (mock_documentary)",
+        "훅(시속 300km 제트엔진 강풍 천막 실험) 0-10s 스포일러 0건 · V_det 1-pass 통과(revisions=0) · 브릿지 연결('초속 25m 강풍에도 안 뒤집히는 우산 하나 보여주려고 제트엔진까지 틀었어요')",
+        "실서버 QC_READY(job_421ef6f9de31) · 풀 사이클 원가 $0.067139 (총 6회 호출) · 음량 -14.2 LUFS (tail 2s -39.6 dB)"
+      ]
+    },
+    {
+      "id": "E2E-P09b",
+      "domain": "creation",
+      "title": "실서버 Track A 풀 영상 · PS2 밈 (얼죽아 카페 · 보냉 텀블러)",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · PS2 밈",
+      "durationSec": 27.7,
+      "sizeKb": 2478,
+      "video": "./recordings/13b_live_track_a_ps2_cafe.mp4",
+      "poster": "./recordings/shots/13_live_track_a_diversity/04_case5_ps2_cafe_endcard.webp",
+      "screenshots": [
+        { "label": "Case 5 · 얼죽아 카페 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/03_case5_ps2_cafe_contact.webp" },
+        { "label": "Case 5 · 얼죽아 카페 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/04_case5_ps2_cafe_endcard.webp" }
+      ],
+      "checks": [
+        "원본 27.7s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,478 KB) · 프로젝트 prj_54d20828e984 · 템플릿 a_ps2_eoljukah_cafe (absurd_skit)",
+        "훅(영하 15도 폭설 속 전원 얼죽아 카페) 0-10s 스포일러 0건 · V_det 1-pass 통과(revisions=0) · 브릿지 연결('얼음 24시간 버티는 거 보여주려고 영하 15도에 얼죽아 찍었습니다')",
+        "실서버 QC_READY(job_58c28733e43c) · 풀 사이클 원가 $0.063132 (총 6회 호출) · 음량 -14.0 LUFS (tail 2s -39.5 dB)"
+      ]
+    },
+    {
+      "id": "E2E-P09c",
+      "domain": "creation",
+      "title": "실서버 Track A 풀 영상 · K-오피스 드라마 (사이다 반격 · 미니 라벨프린터)",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · K-오피스 드라마",
+      "durationSec": 27.7,
+      "sizeKb": 2316,
+      "video": "./recordings/13c_live_track_a_office_drama.mp4",
+      "poster": "./recordings/shots/13_live_track_a_diversity/06_case6_office_drama_endcard.webp",
+      "screenshots": [
+        { "label": "Case 6 · 오피스 드라마 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/05_case6_office_drama_contact.webp" },
+        { "label": "Case 6 · 오피스 드라마 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/06_case6_office_drama_endcard.webp" }
+      ],
+      "checks": [
+        "원본 27.7s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,316 KB) · 프로젝트 prj_f165606197c2 · 템플릿 a_office_revenge_drama (absurd_skit)",
+        "훅(회의실 기선제압 서류 반격) 0-10s 스포일러 0건 · V_det 1-pass 통과(revisions=0) · 브릿지 연결('사표는 못 내도 서류랑 케이블 정리 3초 컷은 이걸로 끝낼 수 있어요')",
+        "실서버 QC_READY(job_cad328dd6870) · 풀 사이클 원가 $0.072850 (총 6회 호출) · 음량 -14.0 LUFS (tail 2s -39.4 dB)"
+      ]
+    },
+    {
+      "id": "E2E-P09d",
+      "domain": "creation",
+      "title": "실서버 Track A 풀 영상 · 최소입력·가격생략 엣지 (도미노 · 고양이 빗)",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · 최소입력 엣지",
+      "durationSec": 23.23,
+      "sizeKb": 1917,
+      "video": "./recordings/13d_live_track_a_minimal_domino.mp4",
+      "poster": "./recordings/shots/13_live_track_a_diversity/08_case7_minimal_domino_endcard.webp",
+      "screenshots": [
+        { "label": "Case 7 · 최소입력(가격생략) 도미노 시트", "src": "./recordings/shots/13_live_track_a_diversity/07_case7_minimal_domino_contact.webp" },
+        { "label": "Case 7 · 최소입력 폴백 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/08_case7_minimal_domino_endcard.webp" }
+      ],
+      "checks": [
+        "원본 23.23s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 1,917 KB) · 프로젝트 prj_de825aa5bf96 · 템플릿 a_domino_docu_3d (mock_documentary)",
+        "가격·혜택 생략 + 특징 1개 최소 입력 엣지케이스: 0-10s 스포일러 0건 · 할루시네이션 가격 0건 · 엔드카드 폴백('프로필 링크에서 확인 →') 정상 출력",
+        "실서버 QC_READY(job_84296c0a1717) · V_det 1-pass 통과(revisions=0) · 풀 사이클 원가 $0.066924 (총 6회 호출) · 음량 -14.0 LUFS (tail 2s -40.2 dB)"
       ]
     },
     {
@@ -415,8 +519,8 @@
       "env": "local",
       "status": "pass",
       "fr": "C안",
-      "durationSec": 74.8,
-      "sizeKb": 1027,
+      "durationSec": 89.9,
+      "sizeKb": 1564,
       "video": "./recordings/abc_C_hook_e2e.mp4",
       "poster": "./recordings/shots/abc_C_hook_e2e/09_review.webp",
       "screenshots": [
@@ -432,10 +536,12 @@
         { "label": "8/8 썸네일·내려받기", "src": "./recordings/shots/abc_C_hook_e2e/10_thumbnail.webp" }
       ],
       "checks": [
-        "제품 정보(60분 비주얼 타이머) → C 유형 → 시나리오 글 → 그림 콘티 6장 → 촬영 가이드 → 영상 올리기 → 만드는 중 → 영상 확인 → 썸네일까지 진행 (자동 점검 15/15)",
-        "첫 장면: Blender 블록아웃 → Nano Banana 실사 첫 프레임 → Gemini Omni 영상. 이후 장면은 올린 촬영 영상",
-        "완성 영상 1080×1920 · 22초(훅 10초 + 본편 12초) 재생 확인, 실패한 API 0건(52건 중), 페이지 오류 0건",
-        "백엔드는 상윤 브랜치의 C 작업자 로컬 서버(bridge-dev/c, 개발용 로그인·크레딧). main 의 hookpipe 경로와 나레이션(TTS)은 포함하지 않음"
+        "main(95a9f1e) 풀스택: 프론트 → backend/app → hookpipe → C 작업자. 제품 정보(60분 비주얼 타이머) → C 유형 → 시나리오 글 → 그림 콘티 3장 → 촬영 가이드 → 영상 올리기 → 만드는 중 → 영상 확인 → 썸네일까지 진행 (2026-11-29, 로컬)",
+        "실제 모델 사용: 시나리오 Gemini, 콘티 Nano Banana, 훅 클립 Gemini Omni, 나레이션 Gemini TTS (Vertex AI). 콘티 스틸컷 3장이 각 장면 클립의 첫 화면으로 쓰임",
+        "완성 영상 1080×1920 · 33.4초(훅 16.0초 + 본편 17.4초) 프론트에서 재생 확인, 렌더 232초, 훅 경고 0건, 실패한 API 0건(177건 중), 페이지 오류 0건",
+        "자동 점검 16개 중 15개 통과. 남은 1개는 테스트 스크립트의 '전체 30초 이내' 기준으로, 본편 나레이션이 10~15초로 바뀌기 전 값이다",
+        "녹화는 대기 구간(시나리오·콘티·렌더)을 12~30배속으로 줄였다. 로그인은 테스트 세션 쿠키, 크레딧은 로컬 테스트 지갑, 저장소는 로컬",
+        "알려진 점: 올린 촬영 영상이 이전 렌더 결과물이라 자막이 이미 들어 있어 본편 구간 자막이 겹쳐 보인다(입력 영상 탓). C 훅은 콘티의 클레이 화풍으로 나온다(PR #37 에서 실사 콘티로 수정 제안)"
       ]
     },
     {

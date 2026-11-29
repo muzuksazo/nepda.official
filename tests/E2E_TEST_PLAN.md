@@ -1,7 +1,7 @@
 # NAPDA Full-Stack E2E 테스트 계획 및 3인 개발자 분배표
 
 > **E2E 영상 & 도메인별 스크린샷 대시보드**: https://muzuksazo.github.io/nepda.official/ · [사용/업로드 가이드](./e2e_dashboard/README.md)  
-> 최종 업데이트: 2026-11-28 (`origin/main` @ `5a4f10b` + `E2E-L14` 관리자 A안 템플릿 10종 CRUD · `E2E-L14b` 10종 전수 동적 매트릭스 검증 반영)  
+> 최종 업데이트: 2026-11-29 (`E2E-P09` 매트릭스 요약 + `E2E-P09a~E2E-P09d` 실서버 Track A 4종 무편집 풀 영상 반영)  
 > 대상 서비스: `frontend/` (React 19 + Vite) ↔ `backend/` (FastAPI) ↔ `libraries/planner-api` (Node) ↔ `libraries/media-tools` (FFmpeg / Pillow)  
 > 3인 편성: **나** (**A안**) · **시우님** (**B안**, `FR-003, FR-004, FR-005, FR-010` 전담) · **상윤님** (**C안**)
 
@@ -61,9 +61,9 @@
 
 ---
 
-### 2-3. 실제 서버 풀스택 E2E (`E2E-P01 ~ E2E-P08`)
+### 2-3. 실제 서버 풀스택 E2E (`E2E-P01 ~ E2E-P09d`)
 
-> 대상: `https://napda.vercel.app` (프론트) + `https://napda-api.vercel.app` (백엔드)
+> 대상: `https://napda.vercel.app` (프론트) + `https://napda-api.vercel.app` (백엔드) + `https://napda-backend-staging-pwdvuwrqfa-du.a.run.app` (스테이징 Track A)
 
 | ID | 검증 대상 | 검증 방법 및 통과 기준 | 비고 |
 |---|---|---|---|
@@ -76,6 +76,11 @@
 | **E2E-P07** | GitHub Actions CI/CD 자동 배포 게이트 | `.github/workflows/ci.yml` + `cd-backend.yml` 푸시 시 자동 테스트·`napda-api` 배포·스모크 체크 통과 | CI/CD 로그 |
 | **E2E-P08a** | 실서버 AI/플래너 기획·생성 API 연동 (**시우님**) | 실배포 서버 환경(`VERTEX_AI` / `GEMINI_API_KEY` / `planner-api`)에서 `FR-003~005, FR-010` 기획·이미지·영상 생성 엔드포인트 스모크 | 실키 연동 후 검증 |
 | **E2E-P08b** | *(인프라 확장 후)* 실서버 영상/썸네일 렌더 E2E (**상윤님**) | 외부 스토리지(R2/S3 `STORAGE_BACKEND=s3`) + 영속 DB + 별도 FFmpeg 워커 연동 후 실서버 업로드→렌더→다운로드 E2E | 현재 `ffmpeg: null`로 **보류** |
+| **E2E-P09** | 실서버 Track A 6종 템플릿 다양성 · 엣지케이스 매트릭스 요약 | 스테이징 8케이스(7종 제품 + Round 2 중복 제거) 시나리오 매트릭스(`6/6` 전수 히트 · 스포일러 `0` · `V_det` 1-pass `8/8` · 평균 풀 사이클 원가 `$0.067511`) ([`run_live_track_a_diversity.py`](./e2e_scripts/run_live_track_a_diversity.py)) | **현재 통과** (개별 풀 영상은 `E2E-P09a~d`) |
+| **E2E-P09a** | 실서버 Track A 풀 영상 · 3D 물리 (`a_jet_umbrella_3d`) | Case 2 방풍 장우산(`prj_95d576c3096b`) 무편집 전편 `25.8s`, `$0.067139`, `-14.2 LUFS` (tail `-39.6 dB`), 스포일러 `0` | **현재 통과** (`13a_live_track_a_jet_umbrella.mp4`) |
+| **E2E-P09b** | 실서버 Track A 풀 영상 · PS2 밈 (`a_ps2_eoljukah_cafe`) | Case 5 보냉 텀블러(`prj_54d20828e984`) 무편집 전편 `27.7s`, `$0.063132`, `-14.0 LUFS` (tail `-39.5 dB`), 스포일러 `0` | **현재 통과** (`13b_live_track_a_ps2_cafe.mp4`) |
+| **E2E-P09c** | 실서버 Track A 풀 영상 · K-오피스 드라마 (`a_office_revenge_drama`) | Case 6 미니 라벨프린터(`prj_f165606197c2`) 무편집 전편 `27.7s`, `$0.072850`, `-14.0 LUFS` (tail `-39.4 dB`), 스포일러 `0` | **현재 통과** (`13c_live_track_a_office_drama.mp4`) |
+| **E2E-P09d** | 실서버 Track A 풀 영상 · 최소입력·가격생략 엣지 (`a_domino_docu_3d`) | Case 7 고양이 빗(`prj_de825aa5bf96`) 무편집 전편 `23.23s`, `$0.066924`, `-14.0 LUFS` (tail `-40.2 dB`), 할루시네이션 가격 `0`, 폴백 `프로필 링크에서 확인 →` | **현재 통과** (`13d_live_track_a_minimal_domino.mp4`) |
 
 ---
 
@@ -87,7 +92,7 @@
 
 | 담당자 | 전담 FR / 영역 | 담당 A/B/C 안 E2E | 담당 로컬 E2E | 담당 실서버 E2E | 주요 코드 / 테스트 경로 | 목표 산출물 (DoD) |
 |---|---|---|---|---|---|---|
-| **나**<br>Auth · Billing(`FR-006`) · Infra · Live Ops | Google OAuth/세션, Paddle 결제/웹훅, GitHub CI/CD, Vercel 배포·운영, 테스트 `.env` 격리 | **A안** (`E2E-ABC-A`) | `E2E-L01`, `L02`, `L06`, `L07`, `L13`(`.env` 격리) | `E2E-P01`, `P02`, `P03`, `P05`, `P06`, `P07` | `backend/app/auth.py`, `paddle_billing.py`, `frontend/src/auth/`, `frontend/src/billing/`, `.github/workflows/`, `tests/credits/`, `tests/infrastructure/` | 인증·결제·실서버 스모크 `.mp4` + `abc_A_hook_e2e.mp4` + Python 단위테스트 54/54 그린 |
+| **나**<br>Auth · Billing(`FR-006`) · Infra · Live Ops | Google OAuth/세션, Paddle 결제/웹훅, GitHub CI/CD, Vercel 배포·운영, 테스트 `.env` 격리 | **A안** (`E2E-ABC-A`) | `E2E-L01`, `L02`, `L06`, `L07`, `L13`(`.env` 격리) | `E2E-P01`, `P02`, `P03`, `P05`, `P06`, `P07`, `P09`, `P09a~P09d` | `backend/app/auth.py`, `paddle_billing.py`, `frontend/src/auth/`, `frontend/src/billing/`, `.github/workflows/`, `tests/credits/`, `tests/infrastructure/`, `tests/e2e_scripts/run_live_track_a_diversity.py` | 인증·결제·실서버 스모크 `.mp4` + `abc_A_hook_e2e.mp4` + `13a~13d_live_track_a_*.mp4` (4편) + Python 단위테스트 54/54 그린 |
 | **시우님**<br>**`FR-003 · FR-004 · FR-005 · FR-010` 전담** | **FR-003** 시나리오 기획, **FR-004** 이미지 콘티, **FR-005** 훅 검수·교체·생성, **FR-010** 이미지/영상 AI 생성·예산 상한·재시도·스타일 | **B안** (`E2E-ABC-B`) | `E2E-L09a`, `L09b`, `L11a` | `E2E-P08a` (실서버 기획·AI 생성 연동) | `libraries/planner-api/`, `backend/app/genai_provider.py`, `pipeline.py`, `pipeline_extras_router.py`, `tests/planning/`, `tests/storyboards/`, `tests/generation/` | `FR-003/004/005/010` E2E 녹화·리포트 + `abc_B_hook_e2e.mp4` + `planner-api` / `generation` 테스트 통과 |
 | **상윤님**<br>Frontend UI · 나머지 백엔드 파이프라인 (`FR-001·002·007~009·011~015`) | 홈·내 영상·커뮤니티·프로필 UX, 8단계 제작 위저드 `App.tsx` 실연동, 촬영 가이드·업로드(`ffprobe`)·TTS(`FR-011`)·썸네일/전달(`FR-012~014`)·만료/스토리지(`FR-008·015`) | **C안** (`E2E-ABC-C`) | `E2E-L03`, `L04`, `L05`, `L08`, `L10`, `L11b`, `L12`, `L13`(쿼터/만료) | `E2E-P04`, `E2E-P08b`(R2/S3·워커 분리 후) | `frontend/src/App.tsx`, `frontend/src/ui/`, `backend/app/upload_service.py`, `filming_guide_service.py`, `tts_service.py`, `body_pipeline.py`, `thumbnail_service.py`, `media_delivery.py`, `storage.py`, `retention.py`, `tests/uploads/`, `tests/narration/`, `tests/delivery/`, `tests/workflow/` | UI·위저드·업로드·전달 기능별 `.mp4` + `abc_C_hook_e2e.mp4` + `oxlint`/`vite build` 0 error |
 
@@ -144,9 +149,14 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 | [`08_local_wizard_8step.mp4`](./e2e_recordings/08_local_wizard_8step.mp4) (**`E2E-L08`**) | 영상 제작 · 8단계 위저드 | Local (`:15177` → `:18084`) | `71.64s` / 908 KB / 9장 | **PASS** | 빈 입력 시 `다음` 잠김·뒤로 가도 입력 유지 → 0 크레딧 `크레딧이 조금 모자라요`(필요 12 · 보유 0) 시트, `나중에` 시 `POST /renders` 0건 → `충전하고 만들기` → `c100` 체크아웃 `200` → Paddle Sandbox 테스트 카드 결제 → `충전 완료!` → `영상 만들러 가기` → 고른 영상 그대로 `6/8` 복귀(보유 100) → `POST /renders` `202`(12 차감) → `7/8` 영상 확인, 잔액 `88` |
 | [`10_local_upload_guide.mp4`](./e2e_recordings/10_local_upload_guide.mp4) (**`E2E-L10`**) | 영상 제작 · 8단계 위저드 | Local (`:15177` → `:18084`) | `54.56s` / 666 KB / 6장 | **PASS** | `POST /v1/product-info` `200` + 재요청 `cached: true` · `POST /filming-guide` `200` · Presign → 실제 `PUT` → `uploads/complete`: 2초 영상 `400 INVALID_UPLOAD_LIMIT`, 텍스트 위장 `.mp4` `400 INVALID_UPLOAD_MEDIA`, 8.5초 정상 영상 `UPLOADS_READY`(`VALIDATED`), 비로그인 presign `401` · UI `이 영상으론 못 굽겠어요`(현재 2.0초) → `다른 영상 올리기` → 통과 |
 | [`12_local_media_delivery.mp4`](./e2e_recordings/12_local_media_delivery.mp4) (**`E2E-L12`**) | 영상 제작 · 8단계 위저드 | Local (`:15177` → `:18084`) | `18.44s` / 318 KB / 4장 | **PASS** | 서명 URL 쿠키 없이 `200` · `Range: bytes=0-1023` → `206` + `Content-Range` · 접미 Range `206` · 범위 초과 `416` · 토큰 서명/본문 변조 `403` · 썸네일 4종 `safe_zone_1_1_ok: true` PNG · UI `안전 영역 보기` 토글 + `7/8` 영상 재생(`1080×1920`, `206`) |
+| `E2E-P09` (매트릭스 요약) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | — (`E2E-P09a~d` 재생) | **PASS** | Track A 8케이스(7종 제품 + Round 2 중복 제거): 활성 템플릿 **6/6** 전수 히트 · 기대 매칭 **6/6 (100.0%)** · Round 2 중복 제거(`a_jet_umbrella_3d → a_dam_tape_3d`) · 0–10s 스포일러 **0/8건** · `V_det` 1-pass **8/8 (100.0%)** · 평균 풀 사이클 원가 `$0.067511` (총 스위트 `$0.426585`) |
+| [`13a_live_track_a_jet_umbrella.mp4`](./e2e_recordings/13a_live_track_a_jet_umbrella.mp4) (**`E2E-P09a`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `25.80s` / 2,532 KB / 2장 | **PASS** | Case 2 (`prj_95d576c3096b` · `a_jet_umbrella_3d` · 3D 물리): 무편집 전편 `540×960` 30fps · 0–10s 스포일러 `0` · `V_det` 1-pass · `$0.067139` · `-14.2 LUFS` (tail `-39.6 dB`) |
+| [`13b_live_track_a_ps2_cafe.mp4`](./e2e_recordings/13b_live_track_a_ps2_cafe.mp4) (**`E2E-P09b`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `27.70s` / 2,478 KB / 2장 | **PASS** | Case 5 (`prj_54d20828e984` · `a_ps2_eoljukah_cafe` · PS2 밈): 무편집 전편 `540×960` 30fps · 0–10s 스포일러 `0` · `V_det` 1-pass · `$0.063132` · `-14.0 LUFS` (tail `-39.5 dB`) |
+| [`13c_live_track_a_office_drama.mp4`](./e2e_recordings/13c_live_track_a_office_drama.mp4) (**`E2E-P09c`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `27.70s` / 2,316 KB / 2장 | **PASS** | Case 6 (`prj_f165606197c2` · `a_office_revenge_drama` · K-오피스 드라마): 무편집 전편 `540×960` 30fps · 0–10s 스포일러 `0` · `V_det` 1-pass · `$0.072850` · `-14.0 LUFS` (tail `-39.4 dB`) |
+| [`13d_live_track_a_minimal_domino.mp4`](./e2e_recordings/13d_live_track_a_minimal_domino.mp4) (**`E2E-P09d`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `23.23s` / 1,917 KB / 2장 | **PASS** | Case 7 (`prj_de825aa5bf96` · `a_domino_docu_3d` · 최소입력·가격생략 엣지): 무편집 전편 `540×960` 30fps · 할루시네이션 가격 `0` · 폴백 `프로필 링크에서 확인 →` · `$0.066924` · `-14.0 LUFS` (tail `-40.2 dB`) |
 
 - **오프라인 테스트 현황 (`c11b5c0` 기준)**: Python `delivery` **7/7** · `integration` **2/2** · `infrastructure` **13/13** 통과 (24자 한글 자동 축소·4종 Figma SSOT 안전 영역 검증 포함), Node **7/7 통과**, Frontend `oxlint` 0 error & `vite build` 통과 (`SAMPLE_*` 누수 0건).
-- **실서버 대화형 QA 완료**: `E2E-P03` (실계정 Google 로그인/새로고침 세션 유지) **PASS** · `E2E-P05` (실서버 Paddle Sandbox 테스트 카드 결제 및 `+100` 크레딧 실시간 적립) **PASS** (나 담당 실서버 E2E 전 항목 완료).
+- **실서버 대화형 QA 완료**: `E2E-P03` (실계정 Google 로그인/새로고침 세션 유지) **PASS** · `E2E-P05` (실서버 Paddle Sandbox 테스트 카드 결제 및 `+100` 크레딧 실시간 적립) **PASS** · `E2E-P09` + `E2E-P09a~E2E-P09d` (스테이징 Track A 6종 다양성 매트릭스 및 4종 무편집 풀 렌더) **PASS** (나 담당 실서버 E2E 전 항목 완료).
 
 ### 5-1. `E2E-L08` · `L10` · `L12` 실행 방법과 발견 사항 (2026-11-28, 상윤님 담당분 대리 녹화)
 
@@ -164,3 +174,17 @@ node tests/e2e_scripts/run_local_l08_l10_l12.mjs
 | 확인필요 | P1 | `POST /v1/uploads/presign` 의 타인 경로 차단이 `user-` 로 시작하는 ID 에만 적용됨. 실제 ID(Google `sub`)는 이 형태가 아니어서 `uploads/<다른 사용자 ID>/…` 로도 업로드 주소가 `200` 으로 발급됨 (`backend/app/server.py`) | 미수정 (담당자 결정) |
 | 확인필요 | P1 | `uploads/complete` 가 요청 본문의 `local_path` 를 그대로 믿고 서버 파일을 읽음 (`backend/app/upload_service.py`). 운영에서 외부 입력으로 받을 필요가 있는지 확인 필요 | 미수정 (코드 열람으로만 확인, 실행 검증 안 함) |
 | 기획 | P2 | `7/8 영상 확인` 의 `전체 30초 안팎` 문구가 실제 길이(이번 실행 17.9초)와 다름 | 미수정 |
+
+### 5-2. `E2E-P09` · `E2E-P09a~d` 실행 방법과 스테이징 Track A 다양성 · 엣지케이스 검증 요약 (2026-11-29)
+
+```bash
+NAPDA_E2E_CLIP=/path/to/natural_12s.mp4 .venv/bin/python tests/e2e_scripts/run_live_track_a_diversity.py
+```
+
+- **범위**: 7개 이종 제품 + 1개 Round 2 `"더 뽑기"` 중복 제거(`case8_edge_round2_dedup`) = 총 **8 시나리오 호출**(`E2E-P09`), 그중 3개 장르 + 최소 입력(가격 생략) 엣지케이스 **4종 무편집 풀 렌더**(`E2E-P09a~E2E-P09d`) 완주.
+- **개별 풀 영상**: [`13a_live_track_a_jet_umbrella.mp4`](./e2e_recordings/13a_live_track_a_jet_umbrella.mp4) (`25.80s`, 2,532 KB) · [`13b_live_track_a_ps2_cafe.mp4`](./e2e_recordings/13b_live_track_a_ps2_cafe.mp4) (`27.70s`, 2,478 KB) · [`13c_live_track_a_office_drama.mp4`](./e2e_recordings/13c_live_track_a_office_drama.mp4) (`27.70s`, 2,316 KB) · [`13d_live_track_a_minimal_domino.mp4`](./e2e_recordings/13d_live_track_a_minimal_domino.mp4) (`23.23s`, 1,917 KB).
+- **핵심 실측**: 활성 템플릿 **6/6** 전수 히트(`unique_templates_hit_first7=6/6`), 기대 매칭 **6/6 (100.0%)**, 0–10초 훅 스포일러 **0건 (0/8)**, `V_det` 1-pass 통과 **8/8 (100.0%)**, Round 2 중복 제거 통과(`a_jet_umbrella_3d → a_dam_tape_3d`).
+- **렌더 · 비용 실측**: 시나리오 평균 원가 `$0.040975` (`58.433s`), 4종 풀 렌더 모두 `1080×1920` `QC_READY` (`-14.0~-14.2 LUFS`, tail 2s `-39.4~-40.2 dB`), 풀 사이클 평균 원가 **`$0.067511`** (`494.201s`), 전체 스위트 총합 **`$0.426585`**.
+- **비차단 관찰 (MVP)**:
+  - `backend/app/project_schemas.py`의 `ProductCategory = Literal["living", "kitchen", "stationery"]` 제약으로 `fashion`/`tech`/`pet` 요청 시 HTTP 422가 반환되어 테스트에서 `living`/`stationery`로 매핑.
+  - 스테이징 Cloud Run CPU FFmpeg 렌더 포함 풀 사이클 평균 지연이 `494.201s`로 측정되어, 향후 동시성 증가 시 전용 FFmpeg 워커 분리가 유효함.
