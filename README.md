@@ -7,6 +7,7 @@
 - **프로덕션 배포**: https://napda.vercel.app
 - **스테이징 배포**: https://napda-staging.vercel.app
 - **E2E QA 녹화 대시보드**: https://muzuksazo.github.io/nepda.official/
+- **Playwright E2E 사용법**: [frontend/e2e/README.md](./frontend/e2e/README.md) (`local` 과금 없음 · `staging` 실제 클라우드 · `live` 운영)
 - **GitHub 저장소**: https://github.com/muzuksazo/nepda.oficial
 
 ---
