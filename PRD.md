@@ -135,8 +135,8 @@
 | `case2_wind_umbrella` | 카본 10살 방풍 장우산 (`living`) | `a_jet_umbrella_3d` (`mock_documentary`, 적중) | `0` / 1-pass | **`25.8s` · `-14.2 LUFS` · tail `-39.6 dB` · `$0.067139`** (`666.074s`, `cached_tokens=811`) |
 | `case3_dam_silicone` | 싱크대 배수구 방수 실리콘 매트 (`living`) | `a_dam_tape_3d` (`mock_documentary`, 적중) | `0` / 1-pass | 시나리오 `$0.041484` (`22.747s`) |
 | `case4_subway_backpack` | 초경량 출퇴근 슬림 백팩 (`living` ← `fashion` 매핑) | `a_ps2_subway_rush` (`absurd_skit`, 적중) | `0` / 1-pass | 시나리오 `$0.036279` (`89.254s`) |
-| `case5_cafe_tumbler` | 24시간 보냉 스텐 텀블러 (`living`) | `a_ps2_eoljukah_cafe` (`absurd_skit`, 적중) | `0` / 1-pass | **`27.7s` · `-14.0 LUFS` · tail `-39.5 dB` · `$0.063132`** (`464.386s`) |
-| `case6_office_labeler` | 무선 데스크 미니 라벨프린터 (`stationery` ← `tech` 매핑) | `a_office_revenge_drama` (`absurd_skit`, 적중) | `0` / 1-pass | **`27.7s` · `-14.0 LUFS` · tail `-39.4 dB` · `$0.07285`** (`462.923s`) |
+| `case5_cafe_tumbler` | 24시간 보냉 스텐 텀블러 (`living`) | `a_ps2_eoljukah_cafe` (`absurd_skit` · `template_native`, 적중) | `0` / 1-pass (`tts=0`) | **`29.17s` · `-14.1 LUFS` (Act 1 `-14.2 LUFS`) · tail `-40.2 dB` · `$0.047829`** (`377.811s`) |
+| `case6_office_labeler` | 무선 데스크 미니 라벨프린터 (`stationery` ← `tech` 매핑) | `a_office_revenge_drama` (`absurd_skit` · `template_native`, 적중) | `0` / 1-pass (`tts=0`) | **`30.20s` · `-14.0 LUFS` (Act 1 `-13.7 LUFS`) · tail `-40.1 dB` · `$0.049798`** (`417.819s`) |
 | `case7_edge_minimal` | 고양이 저자극 죽은털 제거 빗 (`living` ← `pet` 매핑, 가격 생략·특징 1개) | `a_domino_docu_3d` (`mock_documentary`) | `0` / 1-pass | **`23.233s` · `-14.0 LUFS` · tail `-40.2 dB` · `$0.066924`** (`383.42s`) |
 | `case8_edge_round2_dedup` | `case2_wind_umbrella` Round 2 "더 뽑기" | `a_dam_tape_3d` (!= `a_jet_umbrella_3d`) | `0` / 1-pass | 중복 제거 통과 (`$0.041664`, `19.724s`) |
 
