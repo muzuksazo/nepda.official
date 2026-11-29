@@ -412,6 +412,29 @@ function isProxyTimeoutError(err: unknown): boolean {
 const STORYBOARD_RECOVERY_INTERVAL_MS = 5000;
 const STORYBOARD_RECOVERY_LIMIT_MS = 5 * 60 * 1000;
 
+/** 끊긴 생성 요청 뒤에 서버에 새로 붙은(이미 본 적 없는) 시나리오를 기다린다. 끝내 없으면 null. */
+async function waitForNewScenario(
+  projectId: string,
+  type: HookType,
+  knownIds: ReadonlySet<string>,
+  limitMs: number = STORYBOARD_RECOVERY_LIMIT_MS,
+) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < limitMs) {
+    await new Promise((resolve) => window.setTimeout(resolve, STORYBOARD_RECOVERY_INTERVAL_MS));
+    try {
+      const res = await getProjectV1ProjectsProjectIdGet(projectId);
+      if (res.status === 200) {
+        const fresh = (res.data.scenarios ?? []).filter((s) => s.type === type && !knownIds.has(s.scenario_id));
+        if (fresh.length > 0) return fresh[fresh.length - 1];
+      }
+    } catch {
+      // 잠깐의 네트워크 오류는 넘기고 계속 묻는다.
+    }
+  }
+  return null;
+}
+
 /** 서버에 그림 콘티가 붙을 때까지 프로젝트를 다시 읽는다. 끝내 안 붙으면 null. */
 async function waitForStoryboardFrames(
   projectId: string,
@@ -496,6 +519,8 @@ export function App() {
   const [scenarioText, setScenarioText] = useState<string | undefined>(undefined);
   const [storyboardScenes, setStoryboardScenes] = useState<StoryboardScene[] | undefined>(undefined);
   const [storyboardLoading, setStoryboardLoading] = useState(false);
+  /** 이번 세션에서 이미 본 시나리오 ID. 끊긴 생성 요청 뒤에 새로 붙은 시나리오를 가려내는 데 쓴다. */
+  const knownScenarioIdsRef = useRef<Set<string>>(new Set());
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
   const [guideScenes, setGuideScenes] = useState<GuideScene[] | undefined>(undefined);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
@@ -1043,6 +1068,7 @@ export function App() {
         // selected_types 가 기본값 A 로 남아 있을 수 있다(탐색 목록도 같은 기준).
         const reopenedScenario =
           proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.[0];
+        (proj.scenarios ?? []).forEach((scn) => knownScenarioIdsRef.current.add(scn.scenario_id));
         const scenarioType = reopenedScenario?.type;
         const firstType: HookType =
           scenarioType === 'A' || scenarioType === 'B' || scenarioType === 'C'
@@ -1195,11 +1221,24 @@ export function App() {
           const matched =
             [...res.data.scenarios].reverse().find((s) => s.type === primary) ??
             res.data.scenarios[res.data.scenarios.length - 1];
+          res.data.scenarios.forEach((s) => knownScenarioIdsRef.current.add(s.scenario_id));
           setScenarioId(matched.scenario_id);
           setScenarioText(formatScenarioText(matched));
           setHookHeadline(hookHeadlineOf(matched));
         }
       } catch (err) {
+        // 프록시가 연결만 끊은 경우 서버는 시나리오를 끝까지 써서 저장한다.
+        // 이 요청 전에 없던 시나리오가 붙을 때까지 프로젝트를 다시 읽는다.
+        if (isProxyTimeoutError(err)) {
+          const recovered = await waitForNewScenario(projectId, primary, knownScenarioIdsRef.current);
+          if (recovered) {
+            knownScenarioIdsRef.current.add(recovered.scenario_id);
+            setScenarioId(recovered.scenario_id);
+            setScenarioText(formatScenarioText(recovered));
+            setHookHeadline(hookHeadlineOf(recovered));
+            return;
+          }
+        }
         setScenarioText(
           err instanceof Error
             ? `시나리오 생성 중 문제가 생겼어요: ${err.message}`

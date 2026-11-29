@@ -1,10 +1,10 @@
 import { addLocalSessionCookie, expect, mintIsolatedUser, test } from './fixtures';
 
-// 운영·staging 에서 그림 콘티 생성이 프록시 제한(약 120초)을 넘으면 브라우저는 HTTP 502 를 받고
+// 운영·staging 에서 시나리오 글이나 그림 콘티 생성이 프록시 제한(약 120초)을 넘으면 브라우저는 HTTP 502 를 받고
 // 서버는 계속 그린다. 이때 화면이 오류로 바뀌지 않고 그림이 붙을 때까지 기다리는지 확인한다.
 // 재현: 서버에는 요청을 그대로 보내 그림을 만들게 하고, 브라우저에는 502 를 돌려준다.
 test(
-  '그림 콘티 프록시 502 → 오류 없이 이어 기다려 그림 표시 · 컷 수 문구',
+  '시나리오 글 · 그림 콘티 프록시 502 → 오류 없이 이어 기다려 표시 · 컷 수 문구',
   { tag: ['@owner-siwoo', '@owner-me', '@wizard', '@local'] },
   async ({ context, page, localEnv }) => {
     const iso = mintIsolatedUser(localEnv, { credits: 0, name: '콘티 502 테스터' });
@@ -19,7 +19,16 @@ test(
       await route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' });
     });
 
-    await test.step('1/8 → 3/8 시나리오 글까지 진행', async () => {
+    let scenarioPosts = 0;
+    await page.route('**/v1/projects/*/scenarios', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      scenarioPosts += 1;
+      const real = await route.fetch();
+      expect(real.status()).toBe(200);
+      await route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' });
+    });
+
+    await test.step('1/8 → 3/8 시나리오 글: 502 를 받아도 글이 자동으로 붙음', async () => {
       await page.goto(`${localEnv.frontendUrl}/`, { waitUntil: 'networkidle' });
       await page.getByRole('button', { name: '영상 만들기' }).first().click();
       await page.getByRole('heading', { name: '제품 정보' }).waitFor({ state: 'visible' });
@@ -30,7 +39,14 @@ test(
       await page.getByRole('heading', { name: '유형 선택' }).waitFor({ state: 'visible' });
       await page.getByRole('button', { name: '시나리오 글 보기' }).click();
       await page.getByRole('heading', { name: '시나리오 글' }).waitFor({ state: 'visible' });
-      await expect(page.getByRole('button', { name: '그림으로 보기' })).toBeEnabled({ timeout: 30_000 });
+      await expect.poll(() => scenarioPosts, { timeout: 30_000 }).toBe(1);
+      await expect(page.getByText('냅다곰이 머리 굴리는 중…')).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath('00_scenario_waiting_after_502.png') });
+      await expect(page.getByRole('button', { name: '그림으로 보기' })).toBeEnabled({ timeout: 40_000 });
+      await expect(page.getByText('시나리오 생성 중 문제가 생겼어요')).toHaveCount(0);
+      const card = page.locator('.n-card').filter({ hasText: '훅 시나리오' }).first();
+      expect((await card.locator('p').first().innerText()).trim().length).toBeGreaterThan(20);
+      expect(scenarioPosts).toBe(1);
     });
 
     await test.step('4/8 그림 콘티: 502 를 받아도 오류 안내가 뜨지 않음', async () => {
