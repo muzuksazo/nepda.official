@@ -396,9 +396,9 @@ class ProductionPipeline:
             }
             mp4_path = item.get("mp4") or item.get("master_mp4")
             if mp4_path and os.path.exists(mp4_path):
-                entry["master_mp4"] = self.storage.upload_file(
-                    mp4_path, f"{campaign_id}/{job_id}/final/{Path(mp4_path).name}"
-                )
+                master_key = f"{campaign_id}/{job_id}/final/{Path(mp4_path).name}"
+                entry["master_key"] = master_key
+                entry["master_mp4"] = self.storage.upload_file(mp4_path, master_key)
             for key in ("clean_mp4", "srt"):
                 fpath = item.get(key)
                 if key == "clean_mp4" and (not fpath or not os.path.exists(fpath)) and mp4_path:
@@ -406,9 +406,12 @@ class ProductionPipeline:
                     if sibling.is_file():
                         fpath = str(sibling)
                 if fpath and os.path.exists(fpath):
-                    entry[key] = self.storage.upload_file(
-                        fpath, f"{campaign_id}/{job_id}/final/{Path(fpath).name}"
-                    )
+                    target_key = f"{campaign_id}/{job_id}/final/{Path(fpath).name}"
+                    if key == "clean_mp4":
+                        entry["clean_key"] = target_key
+                    elif key == "srt":
+                        entry["srt_key"] = target_key
+                    entry[key] = self.storage.upload_file(fpath, target_key)
             rendered_out.append(entry)
         return rendered_out
 

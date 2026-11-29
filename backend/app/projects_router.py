@@ -1870,13 +1870,25 @@ def build_projects_router(
                 continue
 
             video_url: Optional[str] = None
+            stored_thumb = r.get("thumbnail") if isinstance(r.get("thumbnail"), dict) else None
+            with_cover_ref = stored_thumb.get("video_with_cover_key") if stored_thumb else None
+            master_ref: Optional[str] = None
             jid = r.get("latest_job_id")
             if jid:
                 job = job_store.get_job(jid)
                 rendered = ((job or {}).get("artifacts") or {}).get("rendered") or []
                 if rendered and isinstance(rendered[0], dict):
-                    v_ref = rendered[0].get("master_mp4") or rendered[0].get("clean_mp4")
-                    video_url = resolve_media_url(v_ref, storage=storage, settings=settings)
+                    first_r = rendered[0]
+                    master_ref = (
+                        first_r.get("master_key")
+                        or first_r.get("master_mp4")
+                        or first_r.get("clean_key")
+                        or first_r.get("clean_mp4")
+                    )
+
+            v_ref = with_cover_ref or master_ref
+            if v_ref:
+                video_url = resolve_media_url(v_ref, storage=storage, settings=settings)
 
             thumb_url = _project_thumbnail_url(r)
             product_name = str((r.get("product") or {}).get("name") or "내 제품")
