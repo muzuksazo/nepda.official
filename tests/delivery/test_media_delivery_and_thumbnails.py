@@ -31,6 +31,34 @@ class _FakeS3Storage:
         return f"https://r2.example.com/signed/{object_key}?exp={expires_sec}"
 
 
+class _MockS3Storage:
+    def __init__(
+        self,
+        bucket: str = "napda-bucket",
+        prefix: str = "",
+        endpoint_url: str = "https://abc123.r2.cloudflarestorage.com",
+    ) -> None:
+        self.bucket = bucket
+        self.prefix = prefix.strip("/")
+        self.client = type("Client", (), {"meta": type("Meta", (), {"endpoint_url": endpoint_url})()})()
+        self.uploaded: dict[str, str] = {}
+
+    def presign_download(self, object_key: str, expires_sec: int = 3600) -> str:
+        clean = object_key.lstrip("/")
+        full_key = f"{self.prefix}/{clean}" if self.prefix else clean
+        return f"https://{self.bucket}.r2.cloudflarestorage.com/{full_key}?fresh=1&expires={expires_sec}"
+
+    def upload_file(self, local_path: str | Path, object_key: str) -> str:
+        self.uploaded[object_key] = str(local_path)
+        return self.presign_download(object_key)
+
+    def head_object(self, object_key: str) -> None:
+        return None
+
+    def download_file(self, object_key: str, local_path: str | Path) -> str:
+        return str(local_path)
+
+
 class TestMediaDeliveryAndThumbnails(unittest.TestCase):
     def test_signed_media_range_streaming_and_tamper_rejection(self) -> None:
         with temporary_directory() as td:
@@ -530,6 +558,8 @@ class TestMediaDeliveryAndThumbnails(unittest.TestCase):
             self.assertEqual(len(uploaded), 1)
             self.assertIn("master_mp4", uploaded[0])
             self.assertIn("clean_mp4", uploaded[0])
+            self.assertEqual(uploaded[0]["master_key"], "prj_1/job_1/final/napda_test_A.mp4")
+            self.assertEqual(uploaded[0]["clean_key"], "prj_1/job_1/final/napda_test_A_clean.mp4")
             self.assertTrue(uploaded[0]["clean_mp4"].endswith("napda_test_A_clean.mp4"))
 
     def test_clean_frame_keys_used_when_clean_key_aliases_master_key(self) -> None:
@@ -693,3 +723,239 @@ class TestMediaDeliveryAndThumbnails(unittest.TestCase):
                 self.assertEqual(im.size, (1080, 1920))
                 r, g, b = im.convert("RGB").getpixel((540, 960))
                 self.assertGreater(g, r + 60, f"Expected green raw-clip keyframe, got RGB=({r},{g},{b})")
+
+    def test_resolve_media_url_resigns_matching_s3_presigned_urls(self) -> None:
+        # Path-style on configured endpoint
+        storage = _MockS3Storage(
+            bucket="napda-bucket",
+            endpoint_url="https://abc123.r2.cloudflarestorage.com",
+        )
+        settings = Settings(
+            _env_file=None,
+            storage_backend="r2",
+            s3_bucket="napda-bucket",
+            s3_endpoint_url="https://abc123.r2.cloudflarestorage.com",
+        )
+        expired_path_style = (
+            "https://abc123.r2.cloudflarestorage.com/napda-bucket/projects/p1/renders/j1/master.mp4"
+            "?X-Amz-Signature=old123&X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        )
+        resigned = resolve_media_url(expired_path_style, storage=storage, settings=settings)
+        self.assertEqual(
+            resigned,
+            "https://napda-bucket.r2.cloudflarestorage.com/projects/p1/renders/j1/master.mp4?fresh=1&expires=3600",
+        )
+
+        # Prefix set: verify prefix is not double-prepended
+        storage_pfx = _MockS3Storage(
+            bucket="napda-bucket",
+            prefix="data/v1",
+            endpoint_url="https://abc123.r2.cloudflarestorage.com",
+        )
+        settings_pfx = Settings(
+            _env_file=None,
+            storage_backend="r2",
+            s3_bucket="napda-bucket",
+            s3_prefix="data/v1",
+            s3_endpoint_url="https://abc123.r2.cloudflarestorage.com",
+        )
+        expired_pfx_url = (
+            "https://abc123.r2.cloudflarestorage.com/napda-bucket/data/v1/projects/p1/renders/j1/master.mp4"
+            "?X-Amz-Signature=old123"
+        )
+        resigned_pfx = resolve_media_url(expired_pfx_url, storage=storage_pfx, settings=settings_pfx)
+        self.assertEqual(
+            resigned_pfx,
+            "https://napda-bucket.r2.cloudflarestorage.com/data/v1/projects/p1/renders/j1/master.mp4?fresh=1&expires=3600",
+        )
+
+        # Virtual-hosted-style on configured endpoint
+        expired_vh_style = (
+            "https://napda-bucket.abc123.r2.cloudflarestorage.com/projects/p1/renders/j1/master.mp4"
+            "?X-Amz-Signature=old123"
+        )
+        resigned_vh = resolve_media_url(expired_vh_style, storage=storage, settings=settings)
+        self.assertEqual(
+            resigned_vh,
+            "https://napda-bucket.r2.cloudflarestorage.com/projects/p1/renders/j1/master.mp4?fresh=1&expires=3600",
+        )
+
+        # AWS virtual-hosted-style without endpoint_url configured
+        storage_aws = _MockS3Storage(bucket="napda-bucket", endpoint_url="")
+        settings_aws = Settings(_env_file=None, storage_backend="s3", s3_bucket="napda-bucket", s3_endpoint_url="")
+        expired_aws = (
+            "https://napda-bucket.s3.us-east-1.amazonaws.com/projects/p1/renders/j1/master.mp4"
+            "?x-amz-signature=old123"
+        )
+        resigned_aws = resolve_media_url(expired_aws, storage=storage_aws, settings=settings_aws)
+        self.assertEqual(
+            resigned_aws,
+            "https://napda-bucket.r2.cloudflarestorage.com/projects/p1/renders/j1/master.mp4?fresh=1&expires=3600",
+        )
+
+        # Default R2 path-style fallback without endpoint_url configured
+        expired_r2_fallback = (
+            "https://myaccount.r2.cloudflarestorage.com/napda-bucket/projects/p1/renders/j1/master.mp4"
+            "?signature=old123"
+        )
+        resigned_r2 = resolve_media_url(expired_r2_fallback, storage=storage_aws, settings=settings_aws)
+        self.assertEqual(
+            resigned_r2,
+            "https://napda-bucket.r2.cloudflarestorage.com/projects/p1/renders/j1/master.mp4?fresh=1&expires=3600",
+        )
+
+    def test_resolve_media_url_leaves_external_and_other_buckets_untouched(self) -> None:
+        storage = _MockS3Storage(
+            bucket="napda-bucket",
+            endpoint_url="https://abc123.r2.cloudflarestorage.com",
+        )
+        settings = Settings(
+            _env_file=None,
+            storage_backend="r2",
+            s3_bucket="napda-bucket",
+            s3_endpoint_url="https://abc123.r2.cloudflarestorage.com",
+        )
+
+        # Non-presigned external URL
+        ext_url = "https://cdn.example.com/assets/promo.mp4"
+        self.assertEqual(resolve_media_url(ext_url, storage=storage, settings=settings), ext_url)
+
+        # Presigned URL from different bucket (e.g. napda-track-a)
+        diff_bucket_url = (
+            "https://abc123.r2.cloudflarestorage.com/napda-track-a/templates/sample.mp4?X-Amz-Signature=sig456"
+        )
+        self.assertEqual(
+            resolve_media_url(diff_bucket_url, storage=storage, settings=settings),
+            diff_bucket_url,
+        )
+
+        # Presigned URL from unrelated virtual host
+        other_host_url = "https://other-bucket.s3.amazonaws.com/clip.mp4?X-Amz-Signature=sig789"
+        self.assertEqual(
+            resolve_media_url(other_host_url, storage=storage, settings=settings),
+            other_host_url,
+        )
+
+    def test_community_videos_resigns_urls_in_s3_mode(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            settings = Settings(
+                _env_file=None,
+                storage_backend="r2",
+                s3_bucket="napda-bucket",
+                s3_endpoint_url="https://abc123.r2.cloudflarestorage.com",
+                work_root=str(root / "work"),
+                output_dir=str(root / "outputs"),
+                db_path=str(root / "napda.db"),
+            )
+            storage = _MockS3Storage(
+                bucket="napda-bucket",
+                endpoint_url="https://abc123.r2.cloudflarestorage.com",
+            )
+            app = create_app(
+                settings=settings,
+                storage=storage,  # type: ignore[arg-type]
+                google_token_verifier=fake_google_verifier,
+            )
+            client = TestClient(app)
+            job_store = app.state.store
+            project_store = app.state.project_store
+
+            # (i) Project 1: with video_with_cover_key
+            project_store.create_project(
+                "prj_cover",
+                "u1",
+                product={"name": "커버 비디오 상품"},
+                selected_types=["A"],
+                flow_mode="auto",
+            )
+            project_store.update_project(
+                "prj_cover",
+                status="DELIVERABLE_READY",
+                thumbnail={"video_with_cover_key": "projects/prj_cover/thumbnails/t1/cover_video.mp4"},
+            )
+            project_store.set_project_public("prj_cover", True, caption="커버 영상 공개")
+
+            # (ii) Project 2: with master_key + stale master_mp4
+            project_store.create_project(
+                "prj_master_key",
+                "u1",
+                product={"name": "마스터키 상품"},
+                selected_types=["B"],
+                flow_mode="auto",
+            )
+            job_store.create_job("job_2", "prj_master_key", payload={})
+            job_store.update_job(
+                "job_2",
+                status="QC_READY",
+                artifacts={
+                    "rendered": [
+                        {
+                            "master_key": "projects/prj_master_key/renders/job_2/master.mp4",
+                            "master_mp4": (
+                                "https://abc123.r2.cloudflarestorage.com/napda-bucket/"
+                                "projects/prj_master_key/renders/job_2/master.mp4?X-Amz-Signature=stale2"
+                            ),
+                        }
+                    ]
+                },
+            )
+            project_store.update_project(
+                "prj_master_key",
+                status="DELIVERABLE_READY",
+                latest_job_id="job_2",
+            )
+            project_store.set_project_public("prj_master_key", True, caption="마스터키 공개")
+
+            # (iii) Project 3: legacy project with ONLY an expired presigned R2 URL in master_mp4
+            project_store.create_project(
+                "prj_legacy",
+                "u1",
+                product={"name": "레거시 상품"},
+                selected_types=["C"],
+                flow_mode="auto",
+            )
+            job_store.create_job("job_3", "prj_legacy", payload={})
+            job_store.update_job(
+                "job_3",
+                status="QC_READY",
+                artifacts={
+                    "rendered": [
+                        {
+                            "master_mp4": (
+                                "https://abc123.r2.cloudflarestorage.com/napda-bucket/"
+                                "projects/prj_legacy/renders/job_3/master.mp4?X-Amz-Signature=expired3"
+                            ),
+                        }
+                    ]
+                },
+            )
+            project_store.update_project(
+                "prj_legacy",
+                status="DELIVERABLE_READY",
+                latest_job_id="job_3",
+            )
+            project_store.set_project_public("prj_legacy", True, caption="레거시 공개")
+
+            resp = client.get("/v1/community/videos")
+            self.assertEqual(resp.status_code, 200, resp.text)
+            items = {item["project_id"]: item for item in resp.json()["items"]}
+            self.assertEqual(len(items), 3)
+
+            # (i) video_with_cover_key freshly presigned
+            self.assertEqual(
+                items["prj_cover"]["video_url"],
+                "https://napda-bucket.r2.cloudflarestorage.com/projects/prj_cover/thumbnails/t1/cover_video.mp4?fresh=1&expires=3600",
+            )
+
+            # (ii) master_key freshly presigned (takes precedence over stale master_mp4)
+            self.assertEqual(
+                items["prj_master_key"]["video_url"],
+                "https://napda-bucket.r2.cloudflarestorage.com/projects/prj_master_key/renders/job_2/master.mp4?fresh=1&expires=3600",
+            )
+
+            # (iii) legacy project with only expired presigned R2 URL in master_mp4 re-signed dynamically
+            self.assertEqual(
+                items["prj_legacy"]["video_url"],
+                "https://napda-bucket.r2.cloudflarestorage.com/projects/prj_legacy/renders/job_3/master.mp4?fresh=1&expires=3600",
+            )
