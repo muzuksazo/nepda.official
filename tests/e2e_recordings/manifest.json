@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-28",
+  "updatedAt": "2026-11-29",
   "commit": "c4a2901",
   "repoUrl": "https://github.com/muzuksazo/nepda.official",
   "planDocPath": "tests/E2E_TEST_PLAN.md",
@@ -133,6 +133,35 @@
         "backend/data/templates/track_a/manifest.json 전수(10/10) 동적 로드 — 향후 신규 템플릿 추가 시 자동 검증 포함",
         "전 10종 FFprobe 코덱/지오메트리(h264 · yuv420p · 9:16 세로 · 2~30초 · <=12MB · manifest 길이 오차 <=0.35s) + FFmpeg 1080×1920 트림/스케일 호환 통과",
         "전 10종 실 스토리보드 추출 API(POST /storyboard 200) 40장 540×675 PNG(>5KB) + 한글 자막(내부 ID·CTA 누수 0건) 검증 (tests/storyboards/test_track_a_all_templates_matrix.py 6/6 PASS)"
+      ]
+    },
+    {
+      "id": "E2E-P09",
+      "domain": "creation",
+      "title": "실서버 Track A 6종 템플릿 다양성 · 엣지케이스 · 4종 풀 렌더 E2E",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · 6종 다양성",
+      "durationSec": 20.0,
+      "sizeKb": 1330,
+      "video": "./recordings/13_live_track_a_diversity.mp4",
+      "poster": "./recordings/shots/13_live_track_a_diversity/02_case2_jet_umbrella_endcard.webp",
+      "screenshots": [
+        { "label": "Case 2 · 제트우산 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/01_case2_jet_umbrella_contact.webp" },
+        { "label": "Case 2 · 제트우산 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/02_case2_jet_umbrella_endcard.webp" },
+        { "label": "Case 5 · 얼죽아 카페 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/03_case5_ps2_cafe_contact.webp" },
+        { "label": "Case 5 · 얼죽아 카페 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/04_case5_ps2_cafe_endcard.webp" },
+        { "label": "Case 6 · 오피스 드라마 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/05_case6_office_drama_contact.webp" },
+        { "label": "Case 6 · 오피스 드라마 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/06_case6_office_drama_endcard.webp" },
+        { "label": "Case 7 · 최소입력(가격생략) 도미노 시트", "src": "./recordings/shots/13_live_track_a_diversity/07_case7_minimal_domino_contact.webp" },
+        { "label": "Case 7 · 최소입력 폴백 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/08_case7_minimal_domino_endcard.webp" }
+      ],
+      "checks": [
+        "스테이징(napda-backend-staging) 실호출 8케이스(7개 이종 제품 + Round 2 '더 뽑기' 중복 제거): 활성 템플릿 6/6 전수 히트(unique_templates_hit_first7=6/6), 기대 템플릿 적중 6/6 (100.0%), Round 2 중복 제거 통과(a_jet_umbrella_3d → a_dam_tape_3d)",
+        "0-10s 훅 내레이션·자막 스포일러 토큰 0/8건(0 tokens), V_det 1-pass 통과 8/8 (100.0%, revisions=0), 시나리오 평균 원가 $0.040975 · 평균 지연 58.433s",
+        "4종 풀 렌더(case2 제트우산 25.8s/$0.067139/-14.2 LUFS · case5 얼죽아 27.7s/$0.063132/-14.0 LUFS · case6 오피스 27.7s/$0.072850/-14.0 LUFS · case7 최소입력 23.233s/$0.066924/-14.0 LUFS) 1080×1920 QC_READY · tail 2s -39.4~-40.2 dB · 4종 평균 사이클 원가 $0.067511 · 전체 스위트 총합 $0.426585",
+        "비차단 관찰(MVP): ProductCategory Enum(living|kitchen|stationery)이 fashion/tech/pet 요청 시 422 반환(매핑 후 검증 완료), 스테이징 CPU FFmpeg 풀 사이클 평균 지연 494.201s"
       ]
     },
     {

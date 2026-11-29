@@ -1,199 +1,140 @@
 # 냅다 (NAPDA)
 
-**셀러·소상공인을 위한 훅 기획·제작 웹 서비스**
+**셀러·소상공인을 위한 AI 숏폼 광고 훅·본편·썸네일 제작 웹 서비스**
 
-냅다는 제품 정보를 바탕으로 광고의 첫 장면인 **훅**을 기획하고, 촬영 가이드에 따라 준비한 본편과 연결해 **30초 안팎의 인스타그램 릴스 영상과 썸네일**을 만드는 것을 목표로 합니다. A·B·C 유형의 시안을 글과 이미지 콘티로 먼저 살펴보고, 원하는 방향을 골라 제작하는 **모바일 우선 웹 서비스**입니다.
+냅다(NAPDA)는 제품 정보를 바탕으로 시청자의 첫 3초 이탈을 막는 **A·B·C 3가지 훅 시안**을 글·콘티로 먼저 제안하고, 판매자가 직접 찍은 제품 촬영본과 자연스럽게 이어 붙여 **20~35초 안팎의 세로형(9:16) 릴스/쇼츠 영상과 1:1 안전영역 썸네일**을 완성하는 모바일 우선 웹 서비스입니다.
 
-[제품 요구사항(PRD)](https://climbing-domain-5ca.notion.site/PRD-v0-1-NAPDA-4237f7364375801ebd14d6f65ccd8aa1) · [기존 웹 프로토타입](https://hookcut-sandy.vercel.app)
+- **프로덕션 배포**: https://napda.vercel.app
+- **스테이징 배포**: https://napda-staging.vercel.app
+- **E2E QA 녹화 대시보드**: https://muzuksazo.github.io/nepda.official/
+- **GitHub 저장소**: https://github.com/muzuksazo/nepda.oficial
 
-> 제품 방향은 2026년 11월 25일 작성된 PRD의 본문 v0.2 초안을 기준으로 합니다. 아래의 **확정**은 회의에서 합의한 요구사항 상태이며, 구현 완료를 뜻하지 않습니다. 현재 코드는 [현재 구현과 개발 구성](#현재-구현과-개발-구성)에서 안내합니다.
+---
 
-## 해결하려는 문제와 사용자
+## 제출 문서 바로가기
 
-광고처럼 느껴지는 첫 몇 초에 시청자가 영상을 넘기는 상황에서, 셀러·소상공인은 관심을 끌 훅을 꾸준히 기획할 시간·비용·제작 역량이 부족합니다. 냅다는 제품 정보를 바탕으로 시안을 단계별로 검토하고, 촬영할 장면을 안내하는 흐름을 제안합니다.
+| 문서 | 설명 |
+|---|---|
+| [PRD.md](./PRD.md) | 문제 정의, 8단계 MVP 흐름, A/B/C 교체 테스트, FR-001~015 구현 상태, 개선 지표, 보안/안정성 방어 |
+| [CLAUDE.md](./CLAUDE.md) | 기술 스택(실제 매니페스트 검증), 폴더 구조, AI 작업 절대 규칙, 로컬 실행·검증 명령, 스킬·서브에이전트 가이드 |
+| [db.md](./db.md) | SQLite WAL 14개 테이블 스키마·ER 다이어그램, R2 영속화 아키텍처, 권한 분리, 7일 보존 정책 |
+| [git.md](./git.md) | 브랜치·커밋·PR 규칙, GitHub Actions CI/CD, 40개 PR 기반 협업 및 머지 충돌 수습 사례 |
+| [prompts/README.md](./prompts/README.md) | 프롬프트 인벤토리 및 `v1 → v2 → v3` 변천·실측 KPI ([Track A](./prompts/track-a-hook-orchestrator.md) · [본편/엔드카드](./prompts/body-commercial-arc.md) · [B/C/썸네일](./prompts/track-b-c-and-thumbnail.md)) |
+| [docs/위임로그/윤여원.md](./docs/위임로그/윤여원.md) | 윤여원 11/25~11/29 AI 위임 로그 (Auth/Billing/Infra · E2E QA · R2 SQLite · Track A 최적화 · Admin 단가/지연) |
+| [docs/위임로그/팀.md](./docs/위임로그/팀.md) | 팀 전체 AI 위임 로그 및 팀원별 개별 위임 로그 작성 안내 |
+| [docs/제출서.md](./docs/제출서.md) | 구글 드라이브/폼 제출용 7줄 최종 제출서 |
 
-| 항목 | MVP 기준 |
-| --- | --- |
-| 사용자 | 숏폼 광고를 직접 만드는 셀러·소상공인 |
-| 제품 카테고리 | 자취·주방·문구 |
-| 게시 플랫폼 | 인스타그램 릴스 |
-| 서비스 형태 | 모바일 화면을 우선하는 웹 서비스 |
+---
 
-시안 확인을 통해 원치 않는 영상 생성에 드는 비용을 줄일 수 있다는 가치는 아직 검증할 가설입니다.
+## 고른 메뉴
 
-## MVP 사용자 흐름
+| 메뉴 | 어디에 썼나 | 맡은 사람 |
+|---|---|---|
+| **서브에이전트 · 훅 · 스킬** | `skills/` 4종 블루프린트 스킬, Track A Neon Planner + 5축 Critic Gate + Hydrogen Executor + `V_det` 0원 수선기(`backend/hookpipe/a_templates.py`), Track B/C 규칙 검사기 및 `check.py` 자동 재생성 루프 | 윤여원, 이시우, 강상윤 |
+| **Playwright QA** | 로컬 풀스택(`E2E-L01~L14b`) 및 실서버(`E2E-P01~P07`, [`E2E-P09`](./tests/E2E_TEST_PLAN.md)) Playwright/라이브 자동 녹화 16편(`tests/e2e_recordings/`), [`run_live_track_a_diversity.py`](./tests/e2e_scripts/run_live_track_a_diversity.py), `run_local_l08_l10_l12.mjs`, GitHub Pages 영상/스크린샷 QA 대시보드 | 윤여원 |
+| **데이터 분석 · 차트** | Admin 사용량·원가 대시보드(`/admin`, `AdminUsagePage.tsx`): 트랙별 1사이클 평균 단가(`by_cycle`), 단계별 1회/1사이클 누적 지연 비중(`by_stage`), Vertex 다중 계정 라운드로빈 원가 귀속(`by_billing_account`) | 윤여원 |
+| **크롤링** | FR-001 제품 URL 안전 크롤링·메타 파싱 및 SSRF 사설망 차단(`backend/app/product_enrichment.py`), Track B 제품 웹 조사(`backend/bridge-dev/b/src/research.ts`) | 윤여원, 이시우 |
+| **Claude Design** | `DESIGN.md` 기반 Storybook 디자인 시스템(`#1A1A1A`/`#D6FF3F`/`#FF0062`), 8단계 위저드(`Flow.stories.tsx`), 4종 Figma 썸네일 SSOT(`thumbnail_ssot.json`) | `@jvvy0901`, 윤여원 |
+| **GitHub PR · CI/CD** | 피처 브랜치 기반 PR #1~#40 리뷰·병합, GitHub Actions CI(`ci.yml`, `ci-frontend.yml`) + 자동 배포(`cd-cloudrun.yml`, `cd-backend.yml`, `cd-frontend.yml`, `cd-modal.yml`, `pages-e2e.yml`) | 팀 전체 |
 
-우선 완성할 흐름은 **가이드 먼저형**입니다. 다음 순서는 PRD에서 단계별 시안과 촬영 가이드를 연결한 작업 가설이며, 세부 생성 시점은 추가 결정이 필요합니다.
+---
 
-1. **제품 정보 입력** — 광고할 제품의 정보를 입력합니다.
-2. **A·B·C 유형 선택** — 유형 설명과 예시를 보고 하나 이상을 고릅니다.
-3. **글 시나리오 확인** — 훅의 이야기와 연출 방향을 검토합니다.
-4. **이미지 콘티 확인** — 원하면 ‘그림으로 보기’로 장면 구성을 확인합니다.
-5. **촬영 가이드 확인** — 촬영할 장면과 장면별 길이를 안내받습니다.
-6. **직접 촬영** — 서비스 밖에서 가이드에 맞춰 본편을 촬영합니다.
-7. **영상 업로드** — 촬영한 영상을 서비스에 올립니다.
-8. **훅 생성·본편 연결** — 30초 안팎의 결과 영상을 재생해 확인합니다.
-9. **썸네일·영상 내려받기** — 게시에 사용할 파일을 저장합니다.
+## AI 사용 지도
 
-시안 검토가 필요 없는 사용자를 위해 중간 시안을 건너뛰고 영상까지 만드는 경로도 요구사항에 포함합니다. 촬영 후 돌아왔을 때의 이어하기 방식은 제안 단계입니다.
+| 부분 | 만든 도구 | 쓴 프롬프트 · 스킬 | 사람이 결정한 것 |
+|---|---|---|---|
+| **Track A 훅 & 본편/엔드카드** | `backend/hookpipe/a_templates.py`, `body_edit.py`, `endcard.py`, `audio_mix.py` | `shortform-ad-hooks-blueprint`, `principle-only-hook-abstraction`, `PLAN_SYSTEM` / `CRITIC_SYSTEM` / `REVISE_SYSTEM` + `BODY_SYSTEM_STATIC` | 직접 컷(AI 착지 제거), 금칙어 역설 치환(`테이프→접착띠`), `V_det`($0) 선교정, `$0` R2 콘티 & 팩샷 엔드카드 도입, 스테이징 실영상 검수 후 자막 크롭(`0..0.69*h`)·`ThinkingLevel.LOW` 수정 |
+| **Track B 정보성 훅 & 3D** | `backend/bridge-dev/b/src/*` (`ideate.ts`, `prompt.ts`, `research.ts`, `cuts.ts`) | `shortform-ad-hooks-blueprint` Track B, 6대 렌즈 씨앗 채점 + `SCENARIO_HEAD` + `SCENE3D_PROMPT` | 유사도 임계값(`0.40~0.60`, 용도 `<=0.35`, 연결 `>=0.60`), 이어받기·닮은 절 반전 2문장 템플릿, Claude/Gemini 스위칭, 자체 모델(FLUX+MiniMax) 연결 |
+| **Track C 직관 증명 & 블록아웃** | `backend/bridge-dev/c/src/*`, `blockouts/` | `blender-viral-3d-physics`, `prompt.py`, `blockouts/catalog.json` | 15~20초 POV 문제→증명 구조, 훅 내부 CTA 금지(`after_body` 배치), Blender 블록아웃 첫 프레임 실사화 파이프라인(PR #20) |
+| **프론트엔드 UI · 썸네일** | `frontend/src/ui/screens/*`, `libraries/media-tools/ad_thumbnail_builder.py` | `DESIGN.md`, `Flow.stories.tsx`, `thumbnail_ssot.json`, `thumbnail_service.py` | `#1A1A1A` 다크/라이트 톤, 8단계 흐름, 훅 첫 문구 기반 썸네일 2줄 추출(PR #34), 1:1 안전영역(`y=420..1500`) 및 `serif-outline` 오판정 수정 |
+| **백엔드 · 인증 · 결제 · QA** | `backend/app/*`, `tests/e2e_scripts/*`, `.github/workflows/*` | `contracts/api-spec.md`, `openapi.json` → Orval, `tests/E2E_TEST_PLAN.md` | Google One Tap + HttpOnly JWT, Paddle Sandbox 웹훅 검증, 크레딧 사전 차감/실패 환불, R2 SQLite 영속화, SSRF 차단, GCP WIF 키리스 인증 |
 
-### A·B·C는 ‘교체 테스트’로 구분합니다
+---
 
-유형은 훅을 다른 제품 광고에 옮겨 붙일 수 있는 정도로 판단합니다.
+## 팀원 · 역할 분담
 
-| 유형 | 제품과의 관계 | 교체 테스트 |
-| --- | --- | --- |
-| A | 제품과 무관한 훅 | 훅을 그대로 다른 제품 광고에 연결할 수 있음 |
-| B | 제품을 약하게 짐작할 수 있는 훅 | 제품으로 넘어가는 장면을 수정하면 다른 제품 광고에 연결할 수 있음 |
-| C | 특정 제품과 직접 연결된 훅 | 다른 제품 광고에 옮겨 붙이기 어려움 |
+| 이름 (GitHub) | 주요 담당 영역 | 대표 PR / 커밋 근거 |
+|---|---|---|
+| **윤여원** (`@tripleyoung`) | Auth · Paddle Billing · OpenAPI/Orval · Cloud Run/WIF 인프라 · SQLite R2 영속화 · Playwright E2E/대시보드 · Track A 오케스트레이터/`V_det`/오디오/엔드카드 · Admin 원가·지연 분석 | PR #13, #27, #28, #39, #40 (`784fbf0`, `f53e908`, `f3bdf20`, `0ba597d`, `40810cf`, `7ade35a`, `7cad7aa`, `b834b24`) |
+| **이시우** (`@dltldn333`) | `bridge-dev` v0.2 · Track B 워커(`research`/`ideate`/3D `cuts`) · `backend/hookpipe` A/B/C 통합 · Modal 자체 호스팅(FLUX+MiniMax 터보) · 본편 훅 이어받기 · 프론트 연동 수정 | PR #1, #2, #3, #10, #15, #17, #19, #21, #22, #25, #26, #29, #30, #32, #33, #34, #35, #36, #38 |
+| **강상윤** (`@sykblue` / `Jhon.k`) | 모노레포 루트 분리 & 테스트 재배치 · Track C 워커(`bridge-dev/c`) · Blender 블록아웃 첫 프레임 구도 고정 · C안 실물 증명 검증 및 E2E 녹화 | PR #5, #12, #20 (`2ae706e`, `91a3425`, `f86ddbb`, `4f47cbb`, `5d4b67c`) |
+| **`jvvy0901`** *(GitHub ID, 한글 실명 확인 필요)* | `DESIGN.md` 브랜드 디자인 시스템 · Storybook UI 전 화면 · 스플래시/온보딩/홈/내영상/탐색/크레딧/프로필 화면 및 인터랙션 | PR #4, #11, #14, #16, #23, #24 (`0ea17d9`, `4755174`, `d53ae1d`, `4608110`, `abb567d`) |
 
-훅만 보고 제품을 살짝 짐작할 수 있으면 B, 짐작하기 어려우면 A로 구분합니다. B에서 허용할 전환 장면의 수정 범위는 미정입니다. 여러 유형을 검토할 수 있지만, **A·B·C 세 편을 모두 영상으로 생성하는 방식은 이번 범위에서 제외**합니다.
+---
 
-## 기능 범위와 상태
+## 수치로 확인 (개선 전후 비교)
 
-| 기능 | PRD 상태와 남은 결정 |
-| --- | --- |
-| 제품 정보 입력·유형 안내와 선택 | 확정 · 필수 입력 항목은 미정 |
-| 글 시나리오·선택형 이미지 콘티 | 확정 · 글을 선택한 유형만 만들지, 세 유형 모두 만들지는 미정 |
-| 중간 시안을 건너뛰고 영상까지 생성 | 확정 |
-| 촬영 가이드 | 확정 · 장면과 길이 등 구체적인 안내 내용은 제안 |
-| 원본 업로드·훅 생성·본편 연결 | 확정 · 업로드 제한과 영상 생성 방식은 미정 |
-| 익숙한 숏폼 TTS 목소리 | 방향 확정 · 공급자와 도구는 미정 |
-| 결과 재생·영상과 썸네일 내려받기 | 확정 · 썸네일 배경 생성과 글자 수정은 제안 |
+동일 제품(`"초강력 방수 테이프"`) 스테이징 실측(`api_usage_events` + `ffprobe`/`ffmpeg`) 기준:
 
-- **제안**: 이어하기, 하루 생성 횟수 제한, 내려받기 화면의 AI 라벨 안내.
-- **보류**: 업로드 먼저형 흐름. 가이드 먼저형을 완성한 뒤 시간이 남으면 추가합니다.
-- **후속 검토**: 캡션 자동 작성, 성과 리포트, 유튜브용 썸네일 규격.
-- **제외**: 결제, 인스타그램 자동 게시, 네이티브 앱, 파인튜닝 모델, 기존 인기 영상 재가공.
+| 지표 | 개선 전 (`v1`, `prj_90e36a42bd2a`) | 중간 (`v2.5`, `prj_4e34d4ca9a56`) | 개선 후 (`v3`, `prj_2993ce7f25de`, PR #39) | 변화 |
+|---|---:|---:|---:|---|
+| **Track A 1편 완주 원가** | `$0.862528` | `$0.119416` | **`$0.059401`** | **`v1` 대비 -93.1%**, `v2.5` 대비 -50.3% |
+| **누적 API 지연 시간** | `170,572ms` (`170.6s`) | `92,052ms` (`92.1s`) | **`48,639ms` (`48.6s`)** | `v2.5` 대비 **`-47.2%`** (`v1` 대비 `-71.5%`) |
+| **콘티 4컷 생성 비용** | `$0.1008` (`Nano Banana` 3장) | `$0` (R2 키프레임) | **`$0`** (R2 키프레임) | `-100%` (FFmpeg 4컷 추출) |
+| **`body_script` 입력 토큰** | `6,291` (5프레임) | `6,629` (5프레임) | **`4,770`** (3프레임 + Static) | `v2.5` 대비 **`-28.0%`** |
+| **팩샷 엔드카드 자막 침범** | 엔드카드 없음 | 하단 자막 유입 + `·` 고아 줄바꿈 | **0건** (`0..0.69*h` 크롭 + `·` 분할) | 시각 결함 0건 |
+| **출력 오디오 · 영상 규격** | `27.0s` (아웃트로 없음) | `22.7s` | **`23.47s`, `1080×1920` 30fps, `-14.20 LUFS`** | 3-Bus BGM/SFX + 2.0s 엔드카드 |
 
-## 제작 방식과 검증 목표
+### 실서버 Track A 6종 다양성 · 엣지케이스 검증 (`E2E-P09`, 스테이징 8케이스 · 4종 풀 렌더)
+- **실행기**: [`tests/e2e_scripts/run_live_track_a_diversity.py`](./tests/e2e_scripts/run_live_track_a_diversity.py) · **대시보드 기록**: [`E2E-P09` (`tests/E2E_TEST_PLAN.md`)](./tests/E2E_TEST_PLAN.md) · [`13_live_track_a_diversity.mp4`](./tests/e2e_recordings/13_live_track_a_diversity.mp4)
+- **검증 결과**: 7종 이종 제품 + Round 2 `"더 뽑기"` 중복 제거(총 8케이스)에서 **활성 템플릿 6/6 전수 히트**, 기대 매칭 **6/6 (100.0%)**, 0–10s 스포일러 **0건**, `V_det` 1-pass **8/8 (100.0%)**, 4종 풀 렌더(`1080×1920`, `-14.0~-14.2 LUFS`) 평균 사이클 원가 **`$0.067511`** (전체 스위트 `$0.426585`) 달성.
 
-**최종 영상 생성 방식은 아직 정하지 않았습니다.** 생성형 영상 모델(Google Flow 등)과 Remotion·Three.js를 후보로 두고 품질, 생성 원가와 처리 시간을 비교합니다. Blender와 영상 모델을 함께 쓰는 구성은 현재 PRD에서 잠정 제외한 안입니다.
+---
 
-내레이션은 숏폼에서 익숙한 TTS 목소리를 사용하는 방향이며, 공급자별 비용과 이용 조건을 확인한 뒤 도구를 결정합니다.
+## 안정성 · 보안 방어 요약
 
-| 항목 | 목표와 측정 상태 |
-| --- | --- |
-| 전체 영상 길이 | 30초 안팎 |
-| 영상 한 편 생성 원가 | 5,100원 이하의 임시 상한 · 실측 후 재검토 |
-| 생성 시간 | 실험에서 측정 · 목표값 미정 |
-| 노출·클릭 성과 | 발표 전에는 측정하지 않음 |
-| 데모 완주 | 제품 정보 입력부터 내려받기까지 1회 완주 · 제안 |
+- **SSRF 방어** (`backend/app/product_enrichment.py`): `is_safe_public_url()`로 `http`/`https` 외 스킴 및 `localhost`·사설/내부 IP 대역 접속 차단.
+- **업로드 미디어 무결성** (`backend/app/upload_service.py`): Presigned URL 발급 + `ffprobe` 기반 `100MB` 용량 / `5~90초` 길이 / 실제 비디오 스트림 검사(확장자 위장 `.mp4` 차단).
+- **크레딧 원자적 차감 & 실패 환불** (`backend/app/project_store.py`): 사전 잔액 확인(`402 INSUFFICIENT_CREDITS`)·차감 후 렌더 실패 또는 취소 시 자동 환불.
+- **서버리스 영속화 & 7일 만료** (`backend/app/db_persistence.py`, `retention.py`): Cloud Run 재시작 시 R2 `_state/napda_jobs.db` 자동 복원/백업, TTL 7일 만료 정리(`410`).
+- **시크릿 격리**: 모든 키는 `.env`(Git 제외) 또는 GCP Secret Manager·OIDC WIF로 관리하며 저장소에는 `.env.example` 키 이름만 유지.
 
-5,100원은 검증된 실제 단가나 판매 가격이 아닙니다. 글·콘티·썸네일·목소리 비용을 원가 상한에 포함할지는 추가 결정이 필요합니다.
+---
 
-### 추가로 결정할 항목
+## 로컬 개발 · 실행 · 검증 방법
 
-- 영상 생성 도구와 훅 영상의 생성 시점.
-- 훅 길이와 본편의 길이 비율.
-- 단계별 크레딧 표시·차등 적용 범위와 결제 제외 방침의 정합성.
-- 업로드 영상의 길이·용량 상한, 가이드와 다른 영상의 처리 방식.
-- 촬영 후 복귀 방법, 데이터 보관 위치·기간, 생성 실패·재시도·화면 이탈 시 처리.
-
-## 폴더 구조
-
-```text
-frontend/                   PRD 가이드 먼저형 UI 개발 위치
-backend/                    FastAPI API·미디어 워커
-  bridge-dev/               ABC 훅 작업자용 API 더미 HTML·가이드 ([PRD v0.2](backend/bridge-dev/PRD.md))
-contracts/                  프론트·백엔드 공통 API 명세·OpenAPI 스키마
-libraries/                  재사용 API·라이브러리
-  planner-api/              TypeScript 기획 API·스키마·워커 연결
-  media-tools/              분석·검수·음성·조립·썸네일 CLI
-prototypes/                 기존 프로토타입·제작 실험
-  hookcut/                  업로드 먼저형 웹 화면·렌더링·API 구현
-  campaigns/                제품 정보·대본·스펙·검수 자료
-tests/                      PRD 기능·사용자 흐름별 테스트
-  product_info/             제품 정보
-  planning/                 A·B·C 선택·시나리오·기획
-  storyboards/              이미지 콘티
-  filming_guide/            촬영 가이드
-  uploads/                  원본 업로드·분석
-  generation/               생성·합치기·예산·재시도
-  narration/                내레이션·음성
-  delivery/                 결과·썸네일·내려받기
-  workflow/                 이어하기·전체 흐름
-  credits/                  미정 크레딧 정책
-  infrastructure/           설정·인증·공통 실행 경로
-  integration/              플래너→백엔드·조립 통합 검증
-  prototypes/               기존 실험·배포 호환 검증
-  support/                  공통 픽스처·모의 공급자
-skills/                     기획·제작 지침
-scripts/                    루트 빌드·테스트 실행기
-api/                        기존 Vercel URL 호환 진입점
-Makefile                    설치·개발·검증 명령
-vercel.json                 기존 웹 프로토타입 배포 설정
-```
-
-[프론트엔드](frontend/README.md) · [백엔드](backend/README.md) · [API 계약](contracts/api-spec.md) · [공용 라이브러리](libraries/README.md) · [프로토타입](prototypes/README.md) · [PRD별 테스트](tests/README.md)
-
-## 현재 구현과 개발 구성
-
-기존 업로드 먼저형 웹앱은 `prototypes/hookcut/`로 모았습니다. `backend/`에는 기존 production 워커를 옮겼고, `frontend/`는 PRD의 가이드 먼저형 UI를 개발할 위치로 분리했습니다. 가이드 먼저형 프론트엔드는 아직 구현되어 있지 않습니다.
-
-| 구성 | 현재 역할 | 실행 위치 |
-| --- | --- | --- |
-| 프로덕션 프론트엔드 | PRD 기반 UI 개발 위치 | `frontend/` |
-| 백엔드 | 작업 API·저장소·생성·검수·조립 | `backend/` · `8080` |
-| 플래너 API·라이브러리 | Claude·Gemini 기획·비교·스펙·워커 연결 | `libraries/planner-api/` · `8787` |
-| 미디어 도구 | 분석·검수·음성·영상·썸네일 CLI | `libraries/media-tools/` |
-| 기존 웹 프로토타입 | 업로드 먼저형 편집·브라우저 렌더·Blender 연결 | `prototypes/hookcut/` |
-
-기존 Blender 렌더 브리지는 `http://localhost:8000`의 별도 보조 서버를 사용합니다. 보조 서버는 저장소에 포함되어 있지 않습니다. 이 연결은 PRD에서 확정한 생성 방식이 아닙니다.
-
-## 개발 시작하기
-
-Python 3.11 이상, uv, Node.js 20.6 이상, npm, FFmpeg·FFprobe를 준비합니다. 아래는 저장소 루트·Bash/WSL 기준입니다.
+### 사전 준비
+- Python 3.12+, `uv`, Node.js 20.6+, `npm`, `ffmpeg` · `ffprobe`
 
 ```bash
-git clone https://github.com/muzuksazo/nepda.official.git
-cd nepda.official
+git clone https://github.com/muzuksazo/nepda.oficial.git
+cd nepda.oficial
+
+# 1) Python 백엔드 가상환경
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r backend/requirements.txt
-npm ci
 cp backend/.env.example backend/.env
+
+# 2) 루트(플래너) 및 프론트엔드 의존성
+npm ci
+npm --prefix frontend ci
 cp libraries/planner-api/.env.example libraries/planner-api/.env
 ```
 
-Windows PowerShell에서는 Python 실행 경로를 `.venv\Scripts\python.exe`로 바꾸고, 환경 파일은 다음 명령으로 준비합니다.
-
-```powershell
-Copy-Item backend/.env.example backend/.env
-Copy-Item libraries/planner-api/.env.example libraries/planner-api/.env
-```
-
-각 환경 파일에 사용할 공급자의 키와 설정을 입력합니다. 플래너의 `WORKER_BASE_URL`을 백엔드 주소로 지정하고, 인증을 사용하면 `WORKER_BEARER_TOKEN`과 백엔드의 `API_BEARER_TOKEN`을 맞춥니다.
-
-**터미널 1 — 백엔드**
+### 로컬 실행
 
 ```bash
+# 터미널 1: FastAPI 백엔드 (:8080)
 .venv/bin/python -m uvicorn app.server:app --app-dir backend --host 127.0.0.1 --port 8080
-```
 
-**터미널 2 — 플래너 API**
+# 터미널 2: React + Vite 프론트엔드 (:5173, /v1·/health → :8080 프록시)
+npm --prefix frontend run dev
 
-```bash
+# (선택) 터미널 3: 플래너 API (:8787)
 node --env-file=libraries/planner-api/.env --import tsx libraries/planner-api/src/server.ts
 ```
 
-자세한 사용법은 [백엔드 문서](backend/README.md) · [GCP Vertex AI / WIF 연동 가이드](backend/GCP_WIF_SETUP.md)와 [플래너 문서](libraries/planner-api/README.md)를 참고하세요.
-
-### 검증
+### 검증 명령
 
 ```bash
+# Python 오프라인 회귀 전체 (infrastructure, delivery, hookpipe 등)
 .venv/bin/python scripts/test-python.py
-npm test
-npm run typecheck
-npm run build
-node scripts/build-prototype.mjs
+
+# 프론트엔드 린트 & 프로덕션 빌드
+npm --prefix frontend run lint && npm --prefix frontend run build
+
+# Node 플래너 테스트 & 타입체크
+npm test && npm run typecheck && npm run build
 ```
 
-Bash/WSL 또는 Make가 설치된 환경에서는 `make setup-python`, `make setup-node`, `make test-all`, `make dev-worker`, `make dev-planner`도 사용할 수 있습니다.
-
-기존 테스트는 PRD 영역에 맞게 재배치했습니다. 미구현·미정 기능은 수용 기준을 문서로 남기며, 실행 테스트가 있는 영역과 구분합니다. [범위와 상태](tests/README.md)를 확인하세요.
-
-## 프로토타입 배포와 제작 자료
-
-기존 Vercel 프로젝트는 저장소 루트를 유지합니다. 정적 빌드는 `prototypes/hookcut/`의 웹 파일 3개를 `dist/prototype/`에 복사하고, 루트 `api/`는 기존 API 주소를 프로토타입 구현에 연결합니다. `GEMINI_API_KEY`, `HOOKCUT_PASSWORD`는 기존 웹 API 설정 이름입니다.
-
-원본 영상·중간 클립·최종 영상·오디오·작업 DB·환경 파일은 `.gitignore`로 제외합니다. 캠페인 스펙·자막·검수 이미지는 `prototypes/campaigns/`에서 관리합니다. 프로덕션 앱·라이브러리·테스트·캠페인 자료는 기존 웹 프로토타입 배포 번들에서 제외합니다.
+> 참고: macOS 로컬 FFmpeg에 `libass`(`subtitles` 필터)가 없으면 `tests/hookpipe`의 자막 번인 계약 테스트 1건이 건너뛰거나 실패할 수 있으며, `backend/Dockerfile` 및 GitHub Actions Linux CI에서는 전체 통과합니다.
