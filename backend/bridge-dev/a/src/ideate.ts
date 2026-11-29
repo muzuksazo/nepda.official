@@ -1,5 +1,6 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import type { ArchetypeDef } from "./archetypes.js";
+import { stepOptions } from "./llm.js";
 import { BlindHookDraftSchema, type BlindHookDraft } from "./schema.js";
 
 const IDEATE_SYSTEM_PROMPT = `당신은 Track A(무맥락 반전) 숏폼 훅 작가입니다.
@@ -44,13 +45,21 @@ export async function generateBlindHook(
   tabooWords: string[],
   model: LanguageModel,
   feedback?: string,
+  onUsage?: (usage: { inputTokens: number; outputTokens: number; ms: number }) => void,
 ): Promise<BlindHookDraft> {
+  const t0 = performance.now();
   const result = await generateText({
     model,
     system: IDEATE_SYSTEM_PROMPT,
     prompt: buildBlindHookPrompt(abstractLaw, archetype, tabooWords, feedback),
     output: Output.object({ schema: BlindHookDraftSchema }),
     maxOutputTokens: 8000,
+    providerOptions: stepOptions("ideate", "medium"),
+  });
+  onUsage?.({
+    inputTokens: result.usage?.inputTokens ?? 0,
+    outputTokens: result.usage?.outputTokens ?? 0,
+    ms: Math.round(performance.now() - t0),
   });
   return result.output;
 }

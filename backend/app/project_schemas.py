@@ -184,6 +184,7 @@ class GenerateScenariosRequest(BaseModel):
     provider: PlannerProvider = "anthropic"
     model: Optional[str] = Field(default=None, max_length=120)
     count: int = Field(default=1, ge=1, le=5)
+    use_templates: Optional[bool] = None
 
 
 class GenerateScenariosResponse(BaseModel):

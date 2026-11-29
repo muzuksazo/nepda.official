@@ -141,6 +141,7 @@
 | `case8_edge_round2_dedup` | `case2_wind_umbrella` Round 2 "더 뽑기" | `a_dam_tape_3d` (!= `a_jet_umbrella_3d`) | `0` / 1-pass | 중복 제거 통과 (`$0.041664`, `19.724s`) |
 
 - **집계 요약**: 활성 템플릿 **6/6** 전수 히트(`unique_templates_hit_first7=6/6`) · 기대 매칭 **6/6 (100.0%)** · 스포일러 토큰 **0건 (`0/8`)** · `V_det` 1-pass **8/8 (100.0%, `revisions=0`)** · 시나리오 평균 `$0.040975` (`58.433s`) · 4종 풀 사이클 평균 **`$0.067511`** (`494.201s`) · 전체 스위트 총 원가 **`$0.426585`**.
+- **무템플릿 100% Gemini Track A 베이스라인 (`E2E-P10`)**: `POST /v1/projects/{pid}/scenarios`에 `use_templates: false` 옵션(`provider: "google"`) 추가 후 스테이징에서 템플릿·Anthropic 0건으로 4단계 블라인드 파이프라인(`gemini-4-hydrogen`, `"용암 위 쇠구슬 코팅 실험"`) + AI 콘티(`gemini-nano-banana-2.1`) + 720p 풀 렌더(`27.92s`, `1080×1920`, `-14.1 LUFS`) 완주 확인. 총 원가 `$1.684034`(AI 콘티 포함 `~$1.78`)로 템플릿형(`$0.05~$0.06`) 대비 ~30배 비용의 Custom/Zero-Template 티어로 동작함([`tests/e2e_recordings/14_live_track_a_zero_template.mp4`](tests/e2e_recordings/14_live_track_a_zero_template.mp4)).
 - **비차단 MVP 관찰 사항**:
   1. `ProductCategory` Enum(`backend/app/project_schemas.py`: `Literal["living", "kitchen", "stationery"]`)이 `fashion`/`tech`/`pet` 요청 시 HTTP 422를 반환하여 매핑 후 검증함(최종 프로젝트 시 카테고리 확장 여지).
   2. 스테이징 Cloud Run CPU FFmpeg 렌더 시간(`355.443s~441.519s`, 풀 사이클 평균 `494.201s`)이 길어 향후 동시 부하 증가 시 비동기 워커 분리가 권장됨.

@@ -1,7 +1,7 @@
 # NAPDA Full-Stack E2E 테스트 계획 및 3인 개발자 분배표
 
 > **E2E 영상 & 도메인별 스크린샷 대시보드**: https://muzuksazo.github.io/nepda.official/ · [사용/업로드 가이드](./e2e_dashboard/README.md)  
-> 최종 업데이트: 2026-11-29 (`E2E-P09` 매트릭스 요약 + `E2E-P09a~E2E-P09d` 실서버 Track A 4종 무편집 풀 영상 반영)  
+> 최종 업데이트: 2026-11-29 (`E2E-P09` + `E2E-P09a~E2E-P09d` + `E2E-P10` 무템플릿 100% Gemini Track A 실서버 풀 영상 반영)  
 > 대상 서비스: `frontend/` (React 19 + Vite) ↔ `backend/` (FastAPI) ↔ `libraries/planner-api` (Node) ↔ `libraries/media-tools` (FFmpeg / Pillow)  
 > 3인 편성: **나** (**A안**) · **시우님** (**B안**, `FR-003, FR-004, FR-005, FR-010` 전담) · **상윤님** (**C안**)
 
@@ -61,7 +61,7 @@
 
 ---
 
-### 2-3. 실제 서버 풀스택 E2E (`E2E-P01 ~ E2E-P09d`)
+### 2-3. 실제 서버 풀스택 E2E (`E2E-P01 ~ E2E-P10`)
 
 > 대상: `https://napda.vercel.app` (프론트) + `https://napda-api.vercel.app` (백엔드) + `https://napda-backend-staging-pwdvuwrqfa-du.a.run.app` (스테이징 Track A)
 
@@ -81,6 +81,7 @@
 | **E2E-P09b** | 실서버 Track A 풀 영상 · PS2 밈 (`a_ps2_eoljukah_cafe`) | Case 5 보냉 텀블러(`prj_b35c70ba6097`) 무편집 전편 `29.17s`, `template_native` (`tts=0`), `$0.047829`, `-14.1 LUFS` (Act 1 `-14.2 LUFS` · tail `-40.2 dB`) | **현재 통과** (`13b_live_track_a_ps2_cafe.mp4`) |
 | **E2E-P09c** | 실서버 Track A 풀 영상 · 이직황후 CF 패러디 (`a_office_revenge_drama`) | Case 6 미니 라벨프린터(`prj_72b60502bd7f`) 무편집 전편 `29.8s`, `template_native` (`tts=0` · RPG/GTA HUD 0건), `$0.058259`, `-14.0 LUFS` (Act 1 `-13.7 LUFS` · Act 2 `-14.2 LUFS` · tail `-40.3 dB`) | **현재 통과** (`13c_live_track_a_office_drama.mp4`) |
 | **E2E-P09d** | 실서버 Track A 풀 영상 · 최소입력·가격생략 엣지 (`a_domino_docu_3d`) | Case 7 고양이 빗(`prj_de825aa5bf96`) 무편집 전편 `23.23s`, `$0.066924`, `-14.0 LUFS` (tail `-40.2 dB`), 할루시네이션 가격 `0`, 폴백 `프로필 링크에서 확인 →` | **현재 통과** (`13d_live_track_a_minimal_domino.mp4`) |
+| **E2E-P10** | 실서버 Track A 무템플릿 100% Gemini 풀 생성 (`use_templates=false`) | 피에브 고체 탈취제(`prj_7e6472c20482` + AI 콘티 재검증 `prj_4d294db6469d`): `prebuilt_clip=0`, Anthropic 호출 `0`, `gemini-4-hydrogen` 신규 컨셉(`용암 위 쇠구슬 코팅 실험`) + AI 콘티(`gemini-nano-banana-2.1`) + AI 클립(`gemini-omni-flash-preview`) + 실촬영 본편·엔드카드, `27.92s`, `$1.684034` (AI 콘티 포함 `~$1.78`), `-14.1 LUFS` | **현재 통과** (`14_live_track_a_zero_template.mp4`) |
 
 ---
 
@@ -92,7 +93,7 @@
 
 | 담당자 | 전담 FR / 영역 | 담당 A/B/C 안 E2E | 담당 로컬 E2E | 담당 실서버 E2E | 주요 코드 / 테스트 경로 | 목표 산출물 (DoD) |
 |---|---|---|---|---|---|---|
-| **나**<br>Auth · Billing(`FR-006`) · Infra · Live Ops | Google OAuth/세션, Paddle 결제/웹훅, GitHub CI/CD, Vercel 배포·운영, 테스트 `.env` 격리 | **A안** (`E2E-ABC-A`) | `E2E-L01`, `L02`, `L06`, `L07`, `L13`(`.env` 격리) | `E2E-P01`, `P02`, `P03`, `P05`, `P06`, `P07`, `P09`, `P09a~P09d` | `backend/app/auth.py`, `paddle_billing.py`, `frontend/src/auth/`, `frontend/src/billing/`, `.github/workflows/`, `tests/credits/`, `tests/infrastructure/`, `tests/e2e_scripts/run_live_track_a_diversity.py` | 인증·결제·실서버 스모크 `.mp4` + `abc_A_hook_e2e.mp4` + `13a~13d_live_track_a_*.mp4` (4편) + Python 단위테스트 54/54 그린 |
+| **나**<br>Auth · Billing(`FR-006`) · Infra · Live Ops | Google OAuth/세션, Paddle 결제/웹훅, GitHub CI/CD, Vercel 배포·운영, 테스트 `.env` 격리 | **A안** (`E2E-ABC-A`) | `E2E-L01`, `L02`, `L06`, `L07`, `L13`(`.env` 격리) | `E2E-P01`, `P02`, `P03`, `P05`, `P06`, `P07`, `P09`, `P09a~P09d`, `P10` | `backend/app/auth.py`, `paddle_billing.py`, `frontend/src/auth/`, `frontend/src/billing/`, `.github/workflows/`, `tests/credits/`, `tests/infrastructure/`, `tests/e2e_scripts/run_live_track_a_diversity.py` | 인증·결제·실서버 스모크 `.mp4` + `abc_A_hook_e2e.mp4` + `13a~13d_live_track_a_*.mp4` (4편) + `14_live_track_a_zero_template.mp4` + Python 단위테스트 그린 |
 | **시우님**<br>**`FR-003 · FR-004 · FR-005 · FR-010` 전담** | **FR-003** 시나리오 기획, **FR-004** 이미지 콘티, **FR-005** 훅 검수·교체·생성, **FR-010** 이미지/영상 AI 생성·예산 상한·재시도·스타일 | **B안** (`E2E-ABC-B`) | `E2E-L09a`, `L09b`, `L11a` | `E2E-P08a` (실서버 기획·AI 생성 연동) | `libraries/planner-api/`, `backend/app/genai_provider.py`, `pipeline.py`, `pipeline_extras_router.py`, `tests/planning/`, `tests/storyboards/`, `tests/generation/` | `FR-003/004/005/010` E2E 녹화·리포트 + `abc_B_hook_e2e.mp4` + `planner-api` / `generation` 테스트 통과 |
 | **상윤님**<br>Frontend UI · 나머지 백엔드 파이프라인 (`FR-001·002·007~009·011~015`) | 홈·내 영상·커뮤니티·프로필 UX, 8단계 제작 위저드 `App.tsx` 실연동, 촬영 가이드·업로드(`ffprobe`)·TTS(`FR-011`)·썸네일/전달(`FR-012~014`)·만료/스토리지(`FR-008·015`) | **C안** (`E2E-ABC-C`) | `E2E-L03`, `L04`, `L05`, `L08`, `L10`, `L11b`, `L12`, `L13`(쿼터/만료) | `E2E-P04`, `E2E-P08b`(R2/S3·워커 분리 후) | `frontend/src/App.tsx`, `frontend/src/ui/`, `backend/app/upload_service.py`, `filming_guide_service.py`, `tts_service.py`, `body_pipeline.py`, `thumbnail_service.py`, `media_delivery.py`, `storage.py`, `retention.py`, `tests/uploads/`, `tests/narration/`, `tests/delivery/`, `tests/workflow/` | UI·위저드·업로드·전달 기능별 `.mp4` + `abc_C_hook_e2e.mp4` + `oxlint`/`vite build` 0 error |
 
@@ -154,9 +155,10 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 | [`13b_live_track_a_ps2_cafe.mp4`](./e2e_recordings/13b_live_track_a_ps2_cafe.mp4) (**`E2E-P09b`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `29.17s` / 2,378 KB / 2장 | **PASS** | Case 5 (`prj_b35c70ba6097` · `a_ps2_eoljukah_cafe` · PS2 밈 · `template_native`): 무편집 전편 `540×960` 30fps · 훅 TTS `0` · 이중자막 `0` · `$0.047829` · `-14.1 LUFS` (Act 1 `-14.2 LUFS`, tail `-40.2 dB`) |
 | [`13c_live_track_a_office_drama.mp4`](./e2e_recordings/13c_live_track_a_office_drama.mp4) (**`E2E-P09c`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `29.80s` / 2,172 KB / 2장 | **PASS** | Case 6 (`prj_72b60502bd7f` · `a_office_revenge_drama` · 이직황후 (재혼황후 CF 패러디 · 권고사직 반격) · `template_native`): 무편집 전편 `540×960` 30fps · RPG/GTA HUD `0` · 훅 TTS `0` · 이중자막 `0` · `revisions=0` · `$0.058259` · `-14.0 LUFS` (Act 1 `-13.7 LUFS`, Act 2 `-14.2 LUFS`, tail `-40.3 dB`) |
 | [`13d_live_track_a_minimal_domino.mp4`](./e2e_recordings/13d_live_track_a_minimal_domino.mp4) (**`E2E-P09d`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `23.23s` / 1,917 KB / 2장 | **PASS** | Case 7 (`prj_de825aa5bf96` · `a_domino_docu_3d` · 최소입력·가격생략 엣지): 무편집 전편 `540×960` 30fps · 할루시네이션 가격 `0` · 폴백 `프로필 링크에서 확인 →` · `$0.066924` · `-14.0 LUFS` (tail `-40.2 dB`) |
+| [`14_live_track_a_zero_template.mp4`](./e2e_recordings/14_live_track_a_zero_template.mp4) (**`E2E-P10`**) | 영상 제작 · 8단계 위저드 | Live (Staging Cloud Run) | `27.93s` / 2,661 KB / 4장 | **PASS** | 무템플릿 100% Gemini (`use_templates: false`, `prj_7e6472c20482` + AI 콘티 재검증 `prj_4d294db6469d`): `prebuilt_clip=0` · Anthropic `0`건 · `용암 위 쇠구슬 코팅 실험` (`gemini-4-hydrogen`) + AI 콘티 (`gemini-nano-banana-2.1`) + AI 클립 (`gemini-omni-flash-preview`) + 실촬영 본편·엔드카드 · `$1.684034` (AI 콘티 포함 `~$1.78`) · `-14.1 LUFS` |
 
 - **오프라인 테스트 현황 (`c11b5c0` 기준)**: Python `delivery` **7/7** · `integration` **2/2** · `infrastructure` **13/13** 통과 (24자 한글 자동 축소·4종 Figma SSOT 안전 영역 검증 포함), Node **7/7 통과**, Frontend `oxlint` 0 error & `vite build` 통과 (`SAMPLE_*` 누수 0건).
-- **실서버 대화형 QA 완료**: `E2E-P03` (실계정 Google 로그인/새로고침 세션 유지) **PASS** · `E2E-P05` (실서버 Paddle Sandbox 테스트 카드 결제 및 `+100` 크레딧 실시간 적립) **PASS** · `E2E-P09` + `E2E-P09a~E2E-P09d` (스테이징 Track A 6종 다양성 매트릭스 및 4종 무편집 풀 렌더) **PASS** (나 담당 실서버 E2E 전 항목 완료).
+- **실서버 대화형 QA 완료**: `E2E-P03` (실계정 Google 로그인/새로고침 세션 유지) **PASS** · `E2E-P05` (실서버 Paddle Sandbox 테스트 카드 결제 및 `+100` 크레딧 실시간 적립) **PASS** · `E2E-P09` + `E2E-P09a~E2E-P09d` + `E2E-P10` (스테이징 Track A 템플릿 다양성 4종 및 무템플릿 100% Gemini 실시간 풀 생성) **PASS** (나 담당 실서버 E2E 전 항목 완료).
 
 ### 5-1. `E2E-L08` · `L10` · `L12` 실행 방법과 발견 사항 (2026-11-28, 상윤님 담당분 대리 녹화)
 
@@ -188,3 +190,13 @@ NAPDA_E2E_CLIP=/path/to/natural_12s.mp4 .venv/bin/python tests/e2e_scripts/run_l
 - **비차단 관찰 (MVP)**:
   - `backend/app/project_schemas.py`의 `ProductCategory = Literal["living", "kitchen", "stationery"]` 제약으로 `fashion`/`tech`/`pet` 요청 시 HTTP 422가 반환되어 테스트에서 `living`/`stationery`로 매핑.
   - 스테이징 Cloud Run CPU FFmpeg 렌더 포함 풀 사이클 평균 지연이 `494.201s`로 측정되어, 향후 동시성 증가 시 전용 FFmpeg 워커 분리가 유효함.
+
+### 5-3. `E2E-P10` 무템플릿 100% Gemini Track A 실시간 풀 생성 검증 (2026-11-29)
+
+- **실서버 검증**: `POST /v1/projects/{pid}/scenarios`에 `{"provider": "google", "use_templates": false}`를 전달해 템플릿(`prebuilt_clip`)과 Anthropic 호출을 전혀 쓰지 않고 Vertex Gemini만으로 Track A 전 과정을 완주(`prj_7e6472c20482`, `staging-26a1431` + AI 콘티 수정 재검증 `prj_4d294db6469d`, `staging-442610b`).
+- **무템플릿 시나리오 · AI 콘티 · 풀 렌더 실측**:
+  - `gemini-4-hydrogen` 4단계 블라인드 파이프라인이 `"용암 위 쇠구슬 코팅 실험"`(`extreme_physics_experiment`, `blender_3d_physics`)을 자체 발명(`scenario_a` `$0.020103`, `42.649s` wall, 0–8.85s 스포일러 0건).
+  - 초기 검증에서 `_extract_track_a_storyboard`가 무템플릿 Track A에도 템플릿 폴더백으로 4컷을 반환하던 P0 결함을 수정(`442610b`)하고 `gemini-nano-banana-2.1` 3장 AI 콘티 생성(`$0.100800`)을 재검증함.
+  - 최종 영상 [`14_live_track_a_zero_template.mp4`](./e2e_recordings/14_live_track_a_zero_template.mp4) (`27.92s`, `1080×1920`, `-14.1 LUFS`, tail `-36.4 LUFS` / `-40.4 dB`, 렌더 원가 `$1.684034`, AI 콘티 포함 `~$1.78`, Anthropic 호출 `0`건).
+- **솔직한 품질 베이스라인 관찰 (비차단)**:
+  - 템플릿형 Track A(`$0.05~$0.06`) 대비 약 30배 비용의 Custom/Zero-Template 티어로 동작하며, Beat 3 `style_ref` 시각 역행, Beat 4 AI 용기의 CGI 광택감, AI 콘티 4컷 일부 분할 프레임, 단일 Inworld TTS 단조로움은 후속 프롬프트·레퍼런스 체인 개선 대상으로 남김.

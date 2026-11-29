@@ -39,6 +39,7 @@ function readJson(path: string): unknown {
 async function cmdGenerate(args: string[]) {
   const inputFlag = takeFlag(args, "--input");
   const outFlag = takeFlag(args, "--out");
+  const usageOutFlag = takeFlag(args, "--usage-out");
   const countFlag = takeFlag(args, "--count");
   const attemptsFlag = takeFlag(args, "--attempts");
   const nextMode = hasFlag(args, "--next");
@@ -58,6 +59,20 @@ async function cmdGenerate(args: string[]) {
     maxAttempts,
     log: (msg) => console.error(msg),
   });
+
+  if (usageOutFlag) {
+    const usageOutPath = resolve(usageOutFlag);
+    mkdirSync(dirname(usageOutPath), { recursive: true });
+    writeFileSync(
+      usageOutPath,
+      JSON.stringify(
+        { modelId: record.modelId, ideaModelId: record.ideaModelId, steps: record.steps },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  }
 
   if (outFlag) {
     const outPath = resolve(outFlag);

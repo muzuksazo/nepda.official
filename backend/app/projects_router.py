@@ -576,6 +576,7 @@ def _resolve_ab_request(
     """Resolve per-request LLM provider & model override (explicit request > AB_CLAUDE_RATIO > settings default)."""
     explicit_provider: Optional[str] = body.provider if "provider" in body.model_fields_set else None
     explicit_model: Optional[str] = (body.model or "").strip() or None
+    use_templates: Optional[bool] = body.use_templates
     if explicit_model and not explicit_provider:
         explicit_provider = "google" if explicit_model.lower().startswith("gemini") else "anthropic"
     if explicit_provider or explicit_model:
@@ -583,6 +584,7 @@ def _resolve_ab_request(
         return chosen, {
             "provider": explicit_provider,
             "model": explicit_model,
+            "use_templates": use_templates,
             "explicit": True,
             "source": "request",
         }
@@ -594,12 +596,14 @@ def _resolve_ab_request(
         return chosen, {
             "provider": chosen,
             "model": None,
+            "use_templates": use_templates,
             "explicit": True,
             "source": "ab_ratio",
         }
     return body.provider, {
         "provider": None,
         "model": None,
+        "use_templates": use_templates,
         "explicit": False,
         "source": "default",
     }
@@ -750,6 +754,12 @@ def _default_storyboard_generator(
     ) -> Optional[List[Dict[str, Any]]]:
         ad_spec = scenario.get("ad_spec") or {}
         tpl_id = str(ad_spec.get("template_id") or ad_spec.get("track_a_template_id") or "").strip()
+        has_prebuilt_clip = any(
+            isinstance(b, dict) and bool(str(b.get("prebuilt_clip") or "").strip())
+            for b in (scenario.get("beats") or [])
+        )
+        if not tpl_id and not has_prebuilt_clip and str(ad_spec.get("source") or "").strip().lower() != "template":
+            return None
         enabled_entries = list_track_a_templates(
             settings,
             enabled_only=True,
