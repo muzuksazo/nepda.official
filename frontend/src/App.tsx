@@ -403,6 +403,62 @@ interface ChargeFlowState {
   hasPaymentError: boolean;
 }
 
+/** 프록시가 긴 생성 요청을 끊었을 때(서버는 계속 작업 중)인지 본다. */
+function isProxyTimeoutError(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return status === 502 || status === 504;
+}
+
+const STORYBOARD_RECOVERY_INTERVAL_MS = 5000;
+const STORYBOARD_RECOVERY_LIMIT_MS = 5 * 60 * 1000;
+
+/** 끊긴 생성 요청 뒤에 서버에 새로 붙은(이미 본 적 없는) 시나리오를 기다린다. 끝내 없으면 null. */
+async function waitForNewScenario(
+  projectId: string,
+  type: HookType,
+  knownIds: ReadonlySet<string>,
+  limitMs: number = STORYBOARD_RECOVERY_LIMIT_MS,
+) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < limitMs) {
+    await new Promise((resolve) => window.setTimeout(resolve, STORYBOARD_RECOVERY_INTERVAL_MS));
+    try {
+      const res = await getProjectV1ProjectsProjectIdGet(projectId);
+      if (res.status === 200) {
+        const fresh = (res.data.scenarios ?? []).filter((s) => s.type === type && !knownIds.has(s.scenario_id));
+        if (fresh.length > 0) return fresh[fresh.length - 1];
+      }
+    } catch {
+      // 잠깐의 네트워크 오류는 넘기고 계속 묻는다.
+    }
+  }
+  return null;
+}
+
+/** 서버에 그림 콘티가 붙을 때까지 프로젝트를 다시 읽는다. 끝내 안 붙으면 null. */
+async function waitForStoryboardFrames(
+  projectId: string,
+  scenarioId: string,
+  limitMs: number = STORYBOARD_RECOVERY_LIMIT_MS,
+): Promise<StoryboardScene[] | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < limitMs) {
+    await new Promise((resolve) => window.setTimeout(resolve, STORYBOARD_RECOVERY_INTERVAL_MS));
+    try {
+      const res = await getProjectV1ProjectsProjectIdGet(projectId);
+      if (res.status === 200) {
+        const frames = res.data.scenarios?.find((s) => s.scenario_id === scenarioId)?.storyboard_frames ?? [];
+        if (frames.length > 0) {
+          return frames.map((f) => ({ imageUrl: f.image_url ?? undefined, caption: f.caption }));
+        }
+      }
+    } catch {
+      // 잠깐의 네트워크 오류는 넘기고 계속 묻는다.
+    }
+  }
+  return null;
+}
+
 /** 렌더 완료를 묻는 시간: 처음 5분은 자주, 30분이 지나면 묻기를 멈춘다 (pollRenderCompletion) */
 const RENDER_POLL_FAST_MS = 5 * 60 * 1000;
 const RENDER_POLL_LIMIT_MS = 30 * 60 * 1000;
@@ -463,6 +519,8 @@ export function App() {
   const [scenarioText, setScenarioText] = useState<string | undefined>(undefined);
   const [storyboardScenes, setStoryboardScenes] = useState<StoryboardScene[] | undefined>(undefined);
   const [storyboardLoading, setStoryboardLoading] = useState(false);
+  /** 이번 세션에서 이미 본 시나리오 ID. 끊긴 생성 요청 뒤에 새로 붙은 시나리오를 가려내는 데 쓴다. */
+  const knownScenarioIdsRef = useRef<Set<string>>(new Set());
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
   const [guideScenes, setGuideScenes] = useState<GuideScene[] | undefined>(undefined);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
@@ -1006,7 +1064,16 @@ export function App() {
           [pid]: Boolean(proj.is_public),
         }));
         setPublishedCaption(proj.public_caption ?? '');
-        const firstType = (proj.selected_types?.[0] as HookType | undefined) ?? 'A';
+        // 유형은 고른 시나리오의 것을 먼저 따른다. 프로젝트는 유형을 고르기 전에 만들어져
+        // selected_types 가 기본값 A 로 남아 있을 수 있다(탐색 목록도 같은 기준).
+        const reopenedScenario =
+          proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.[0];
+        (proj.scenarios ?? []).forEach((scn) => knownScenarioIdsRef.current.add(scn.scenario_id));
+        const scenarioType = reopenedScenario?.type;
+        const firstType: HookType =
+          scenarioType === 'A' || scenarioType === 'B' || scenarioType === 'C'
+            ? scenarioType
+            : ((proj.selected_types?.[0] as HookType | undefined) ?? 'A');
         setHookType(firstType);
         setStoryboardError(null);
         setStoryboardLoading(false);
@@ -1154,11 +1221,24 @@ export function App() {
           const matched =
             [...res.data.scenarios].reverse().find((s) => s.type === primary) ??
             res.data.scenarios[res.data.scenarios.length - 1];
+          res.data.scenarios.forEach((s) => knownScenarioIdsRef.current.add(s.scenario_id));
           setScenarioId(matched.scenario_id);
           setScenarioText(formatScenarioText(matched));
           setHookHeadline(hookHeadlineOf(matched));
         }
       } catch (err) {
+        // 프록시가 연결만 끊은 경우 서버는 시나리오를 끝까지 써서 저장한다.
+        // 이 요청 전에 없던 시나리오가 붙을 때까지 프로젝트를 다시 읽는다.
+        if (isProxyTimeoutError(err)) {
+          const recovered = await waitForNewScenario(projectId, primary, knownScenarioIdsRef.current);
+          if (recovered) {
+            knownScenarioIdsRef.current.add(recovered.scenario_id);
+            setScenarioId(recovered.scenario_id);
+            setScenarioText(formatScenarioText(recovered));
+            setHookHeadline(hookHeadlineOf(recovered));
+            return;
+          }
+        }
         setScenarioText(
           err instanceof Error
             ? `시나리오 생성 중 문제가 생겼어요: ${err.message}`
@@ -1204,6 +1284,17 @@ export function App() {
           setStoryboardError('그림 콘티를 만들지 못했어요. 다시 시도해 주세요.');
         }
       } catch (err) {
+        // 생성이 프록시 제한(약 120초)을 넘으면 연결만 끊기고(HTTP 502/504) 서버는 계속 그린다.
+        // 이때는 오류로 바꾸지 않고, 프로젝트를 다시 읽어 그림이 붙을 때까지 기다린다.
+        if (isProxyTimeoutError(err)) {
+          const frames = await waitForStoryboardFrames(projectId, scenarioId);
+          if (frames) {
+            setStoryboardScenes(frames);
+            return;
+          }
+          setStoryboardError('그림을 그리는 데 시간이 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
         setStoryboardError(
           err instanceof Error
             ? err.message

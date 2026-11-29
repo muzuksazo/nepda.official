@@ -27,12 +27,17 @@ export function StoryboardScreen({
   onBack,
   onShootingGuide,
 }: StoryboardScreenProps) {
+  // 컷 수는 실제로 받은 그림 수를 따른다. 아직 그리는 중이면 수를 말하지 않는다.
+  const drawnCount = scenes.filter((scene) => scene.imageUrl).length;
+  const description =
+    drawnCount > 0 ? `${hookType} 유형, ${drawnCount}컷이면 끝나요.` : `${hookType} 유형, 그림을 그리고 있어요.`;
+
   return (
     <MobileScreen
       header={<FlowHeader title="그림 콘티" step={4} onBack={onBack} />}
       footer={<Button label="촬영 가이드 받기" isBlock onClick={onShootingGuide} />}
     >
-      <ScreenTitle title="그림으로 보면 이 느낌" description={`${hookType} 유형, 네 컷이면 끝나요.`} />
+      <ScreenTitle title="그림으로 보면 이 느낌" description={description} />
 
       {error ? (
         <div role="alert">
