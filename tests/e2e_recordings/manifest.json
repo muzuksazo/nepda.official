@@ -669,7 +669,7 @@
         "staging(napda-staging.vercel.app → napda-backend-staging 00028, 이미지 6229a73), 2026-11-29: 자동 로그인(내부 테스트 계정) → 1/8 제품 정보 → B 유형 → 시나리오 → 콘티 3장 → 촬영 가이드 → 15초 본편 업로드 → 렌더 202 → 서버 9분 10초 만에 DELIVERABLE_READY",
         "완성 영상 1080×1920 · 31.6초 · -14.2 LUFS(True Peak -1.4 dBTP). 정보 훅 '만년필 펜촉의 가느다란 홈' 18.5초 + 실촬영 본편 + 엔드카드. 썸네일 4종 safe_zone_1_1_ok=true",
         "실측 원가 $2.336 (호출 21건: 시나리오 5 · 콘티 3 · 훅 클립 4 · 본편 대본 1 · Inworld 음성 8), 프로젝트 prj_965ba913d4c6. Vertex 라운드로빈 dev1 7건 · dev2 2건 모두 성공",
-        "발견(P1): staging 프론트가 옛 빌드라 렌더 4~5분째에 '앗, 영상이 안 구워졌어요'를 띄움. 서버는 정상 완성. 운영 프론트(main)는 30분까지 기다리도록 이미 고쳐져 있음 → staging 프론트 재배포 필요",
+        "발견(P1): staging 프론트가 옛 빌드라 렌더 4~5분째에 '앗, 영상이 안 구워졌어요'를 띄움. 서버는 정상 완성. 운영 프론트(main)는 30분까지 기다리도록 이미 고쳐져 있음 → 같은 날 staging 프론트를 main 과 같은 빌드로 재배포해 해결",
         "발견(P2): B 유형으로 만들었는데 프로젝트의 selected_types 가 ['A'] 로 남음. 훅 영상 클립 4건은 사용량 기록에 GCP 프로젝트가 비어 있음",
         "녹화 구성: 단계 진행 구간 4배속 + 완성 프로젝트 다시 열기(8/8 썸네일 · 7/8 재생) + 완성 광고 원본. 시나리오·콘티 화면은 로딩 중에 넘어가 녹화에 내용이 안 보여 콘티는 API 원본 이미지로 첨부"
       ],
@@ -725,12 +725,54 @@
       "status": "pass",
       "fr": "FR-003 · FR-005",
       "checks": [
+        "staging 화면(napda-staging.vercel.app, main 과 같은 빌드로 재배포 후), 2026-11-29, 스펙 frontend/e2e/staging/07-scenario-storyboard-ui.spec.ts: 1/8 제품 정보 → 2/8 B 유형 → 3/8 시나리오 글(로딩 문구 → 99.5초 뒤 실제 글 4문장 표시) → 뒤로 갔다 와도 글 유지·재생성 호출 0건. 녹화는 3배속",
         "staging API(napda-backend-staging 00028, 이미지 6229a73), 2026-11-29, 스펙 frontend/e2e/staging/06-planning-storyboard-api.spec.ts, 프로젝트 prj_b4d4a90c0a54: 훅 유형 카탈로그 A·B·C 200 → 프로젝트 생성 201 → B안 시나리오 실제 생성(52.9초) → 한 번 더 생성해 교체(33.5초, 시나리오 2개 · 내용 다름) → 두 번째 선택 200 → selected_scenario_id 반영",
         "훅 검수: 첫 비트 나레이션·자막에 제품 이름이 미리 나오지 않음, 제품 금칙어 목록 존재, 교체 테스트 메모 존재. 생성된 훅: '1924년 파리 올림픽 수영장 배수 홈의 비밀' → '연잎 표면 미세 돌기의 비밀'",
-        "실측: 시나리오 호출 6건 전부 성공(dev1 5 · dev2 1). 화면 녹화는 없고 API 실행 결과임",
-        "보조: tests/planning 8/8 · planner-api 9/9 통과"
+        "보조: tests/planning 8/8 · planner-api 9/9 통과",
+        "API 실행(스펙 06): 시나리오 호출 6건 전부 성공(dev1 5 · dev2 1), 재생성으로 교체·선택 반영 확인"
       ],
-      "video": null
+      "video": "./recordings/09ab_staging_scenario_storyboard_ui.mp4",
+      "durationSec": 62.6,
+      "sizeKb": 231,
+      "screenshots": [
+        {
+          "label": "1/8 제품 정보",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/01_product.webp"
+        },
+        {
+          "label": "2/8 B 유형 선택",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/02_hook_type.webp"
+        },
+        {
+          "label": "3/8 시나리오 로딩",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/03_scenario_loading.webp"
+        },
+        {
+          "label": "3/8 시나리오 글",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/04_scenario_text.webp"
+        },
+        {
+          "label": "4/8 콘티 로딩",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/05_storyboard_loading.webp"
+        },
+        {
+          "label": "4/8 그림 콘티 3장",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/06_storyboard_images.webp"
+        },
+        {
+          "label": "뒤로 갔다 온 시나리오 글",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/08_scenario_after_back.webp"
+        },
+        {
+          "label": "5/8 촬영 가이드",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/09_filming_guide.webp"
+        },
+        {
+          "label": "첫 실행: 콘티 HTTP 502 (프록시 120초 제한)",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/10_proxy_502_first_run.webp"
+        }
+      ],
+      "poster": "./recordings/shots/09ab_staging_scenario_storyboard_ui/04_scenario_text.webp"
     },
     {
       "id": "E2E-L09b",
@@ -741,12 +783,56 @@
       "status": "pass",
       "fr": "FR-004",
       "checks": [
+        "staging 화면(napda-staging.vercel.app, main 과 같은 빌드로 재배포 후), 2026-11-29, 스펙 frontend/e2e/staging/07-scenario-storyboard-ui.spec.ts: 4/8 그림 콘티에서 실제 이미지 3장과 장면 설명 3개 표시(83.5초) → 5/8 촬영 가이드 4장면까지 이어짐. 스크립트 오류 0건",
         "staging API(napda-backend-staging 00028, 이미지 6229a73), 2026-11-29, 스펙 frontend/e2e/staging/06-planning-storyboard-api.spec.ts, 프로젝트 prj_b4d4a90c0a54: 선택한 시나리오로 콘티 실제 생성 200(85.0초) → 프로젝트 조회에 프레임 3장 → 이미지 3장 각각 200 · image/* · 10KB 이상 → 다시 만들기 200 → 비로그인 조회 차단",
         "실측: 콘티 호출 6건 전부 성공(dev1 5 · dev2 1). 시나리오 포함 이 실행 원가 $0.212",
-        "한계: 콘티를 고치는 전용 API 는 없음(생성만 있음). 다시 만들기는 2.5초에 끝나 새로 그리지 않고 기존 이미지를 다시 서명해 돌려준 것으로 보임. 화면 녹화 없음",
-        "보조: tests/storyboards 6/6 통과"
+        "한계: 콘티를 고치는 전용 API 는 없음(생성만 있음). 다시 만들기는 2.5초에 끝나 새로 그리지 않고 기존 이미지를 다시 서명해 돌려준 것으로 보임.",
+        "보조: tests/storyboards 6/6 통과",
+        "발견(P1): 첫 실행에서 콘티 생성이 120초를 넘자 Vercel 프록시가 끊어 화면에 'HTTP 502'가 뜸. 운영도 같은 프록시 규칙을 씀. '다시 시도하기'로 복구 가능",
+        "발견(P2): 화면 문구는 '네 컷이면 끝나요'인데 콘티는 3장"
       ],
-      "video": null
+      "video": "./recordings/09ab_staging_scenario_storyboard_ui.mp4",
+      "durationSec": 62.6,
+      "sizeKb": 231,
+      "screenshots": [
+        {
+          "label": "1/8 제품 정보",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/01_product.webp"
+        },
+        {
+          "label": "2/8 B 유형 선택",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/02_hook_type.webp"
+        },
+        {
+          "label": "3/8 시나리오 로딩",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/03_scenario_loading.webp"
+        },
+        {
+          "label": "3/8 시나리오 글",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/04_scenario_text.webp"
+        },
+        {
+          "label": "4/8 콘티 로딩",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/05_storyboard_loading.webp"
+        },
+        {
+          "label": "4/8 그림 콘티 3장",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/06_storyboard_images.webp"
+        },
+        {
+          "label": "뒤로 갔다 온 시나리오 글",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/08_scenario_after_back.webp"
+        },
+        {
+          "label": "5/8 촬영 가이드",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/09_filming_guide.webp"
+        },
+        {
+          "label": "첫 실행: 콘티 HTTP 502 (프록시 120초 제한)",
+          "src": "./recordings/shots/09ab_staging_scenario_storyboard_ui/10_proxy_502_first_run.webp"
+        }
+      ],
+      "poster": "./recordings/shots/09ab_staging_scenario_storyboard_ui/06_storyboard_images.webp"
     },
     {
       "id": "E2E-L11a",
@@ -757,7 +843,8 @@
       "status": "todo",
       "fr": "FR-005 · FR-010",
       "checks": [
-        "미실행: 예산 상한·서지컬 재시도는 옛 /v1/jobs 경로에 있어 실제 서버에서 돌리지 못함",
+        "미실행(TODO): 예산 상한·서지컬 재시도는 옛 /v1/jobs 경로에 있음",
+        "실제 시도(2026-11-29, staging): POST /v1/jobs max_credits=1 → ANALYZING → PLANNING → LINT_FAILED. scripts/ad_gate_a_lint.py 280행에서 예외로 죽어 예산 상한 단계까지 가지 못함(job_e0d487adf85d). 과금 생성 0건",
         "지금 있는 근거: tests/generation 5/5 통과(가짜 클라이언트), staging 훅 영상 4건 실제 생성 성공(E2E-ABC-B)"
       ],
       "expectedVideo": "11a_local_fr010_generation.mp4"
@@ -765,7 +852,7 @@
     {
       "id": "E2E-P08a",
       "domain": "creation",
-      "title": "실서버 AI / 플래너 기획·생성 API 연동 스모크",
+      "title": "[staging 실행] 실서버 AI / 플래너 기획·생성 API 연동 스모크",
       "owner": "siwoo",
       "env": "live",
       "status": "pass",
@@ -997,7 +1084,7 @@
     {
       "id": "E2E-P04",
       "domain": "discovery",
-      "title": "실서버 로그인 후 UI 탐색 · 반응형 · 다크모드 E2E",
+      "title": "[staging 실행] 실서버 로그인 후 UI 탐색 · 반응형 · 다크모드 E2E",
       "owner": "sangyoon",
       "env": "live",
       "status": "pass",
@@ -1050,7 +1137,7 @@
     {
       "id": "E2E-P08b",
       "domain": "creation",
-      "title": "실서버 외부 스토리지(R2/S3) + FFmpeg 워커 분리 후 렌더 E2E",
+      "title": "[staging 실행] 실서버 외부 스토리지(R2/S3) + FFmpeg 워커 분리 후 렌더 E2E",
       "owner": "sangyoon",
       "env": "live",
       "status": "pass",
