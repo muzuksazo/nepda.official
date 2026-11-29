@@ -202,3 +202,35 @@ NAPDA_E2E_CLIP=/path/to/natural_12s.mp4 .venv/bin/python tests/e2e_scripts/run_l
   - 최종 영상 [`14_live_track_a_zero_template.mp4`](./e2e_recordings/14_live_track_a_zero_template.mp4) (`27.92s`, `1080×1920`, `-14.1 LUFS`, tail `-36.4 LUFS` / `-40.4 dB`, 렌더 원가 `$1.684034`, AI 콘티 포함 `~$1.78`, Anthropic 호출 `0`건).
 - **솔직한 품질 베이스라인 관찰 (비차단)**:
   - 템플릿형 Track A(`$0.05~$0.06`) 대비 약 30배 비용의 Custom/Zero-Template 티어로 동작하며, Beat 3 `style_ref` 시각 역행, Beat 4 AI 용기의 CGI 광택감, AI 콘티 4컷 일부 분할 프레임, 단일 Inworld TTS 단조로움은 후속 프롬프트·레퍼런스 체인 개선 대상으로 남김.
+
+### 5-4. 남은 8건 마감: staging 실제 생성 B안 · UI 탐색 · API 리포트 (2026-11-29, 시우님·상윤님 담당분 대리 수행)
+
+```bash
+npm --prefix frontend run test:e2e:staging
+```
+
+- 대상: `https://napda-staging.vercel.app` → `napda-backend-staging`(리비전 `00028`, 이미지 `6229a73`). 실행 전 staging 에 운영과 같은 Vertex 라운드로빈 설정(`dev1` · `dev2`)을 넣었습니다.
+- 사용법과 과금 스위치는 [frontend/e2e/README.md](../frontend/e2e/README.md) 참고.
+
+| 케이스 | 방식 | 결과 | 근거 |
+|---|---|---|---|
+| `E2E-ABC-B` | staging 실제 생성 (과금) | **PASS** | [`abc_B_hook_e2e.mp4`](./e2e_recordings/abc_B_hook_e2e.mp4) `81.87s`. B 유형 → 시나리오 → 콘티 3장 → 가이드 → 15초 본편 업로드 → 렌더 `202` → 서버 9분 10초 만에 `DELIVERABLE_READY`. 완성 영상 `1080×1920` · `31.6s` · `-14.2 LUFS`. 원가 `$2.336`(호출 21건). 프로젝트 `prj_965ba913d4c6` |
+| `E2E-P04` | staging UI (과금 없음) | **PASS (staging)** | [`09_staging_ui_navigation.mp4`](./e2e_recordings/09_staging_ui_navigation.mp4). 모바일 `432×932` · 데스크톱 `1280×800` 에서 홈 → 내 영상 → 탐색 → 프로필, 가로 넘침 0px, 다크 전환·유지·복귀, 스크립트 오류 0건. **운영이 아닌 staging 에서 실행** |
+| `E2E-P08a` | `E2E-ABC-B` 실행으로 확인 | **PASS (staging)** | 배포 서버 실제 키 경로: Gemini 시나리오 5 · 콘티 3 · 훅 영상 4 · Inworld 음성 8건 전부 `ok`. 운영 서버에서는 실행하지 않음 |
+| `E2E-P08b` | `E2E-ABC-B` 실행으로 확인 | **PASS (staging)** | R2 presign → PUT → `VALIDATED` → 렌더 → `/deliverables` → 완성 MP4 16.3MB 내려받기. FFmpeg 는 별도 워커가 아니라 Cloud Run 컨테이너 안에서 실행 |
+| `E2E-L09a` | staging 화면 + API (과금) | **PASS** | [`09ab_staging_scenario_storyboard_ui.mp4`](./e2e_recordings/09ab_staging_scenario_storyboard_ui.mp4)(3배속). 화면: 1/8 → B 유형 → 3/8 시나리오 글 실제 표시(99.5s) → 뒤로 갔다 와도 유지. API(`staging/06`): 생성 → 재생성으로 교체 → 선택 반영, 호출 6건 성공 |
+| `E2E-L09b` | staging 화면 + API (과금) | **PASS** | 같은 영상. 화면: 4/8 그림 콘티 이미지 3장 · 설명 3개(83.5s) → 5/8 촬영 가이드. API: 콘티 생성 → 조회 3장 `200` → 다시 만들기. 콘티 수정 전용 API 는 없음 |
+| `E2E-L11a` | 시도했으나 미완 | **TODO** | staging 에 `POST /v1/jobs`(`max_credits=1`)를 실제로 보냄 → `LINT_FAILED`: `scripts/ad_gate_a_lint.py` 280행 예외로 예산 상한 단계까지 못 감(`job_e0d487adf85d`, 과금 생성 0건). 근거는 `tests/generation` 5/5(가짜 클라이언트)뿐 |
+| `E2E-L11b` | API 리포트 | **PASS** | `tests/narration` 2/2 · `tests/integration` 2/2 + staging Inworld 8건, 완성 영상 `-14.2 LUFS` |
+
+**발견 사항**
+
+| 구분 | 우선순위 | 내용 | 상태 |
+|---|---|---|---|
+| 결함 | P1 | staging 프론트(`napda-staging.vercel.app`)가 옛 빌드라 렌더 4~5분째에 `앗, 영상이 안 구워졌어요`를 띄움(서버는 정상 완성) | **해결** (2026-11-29 main 과 같은 빌드 `index-DnRsSwIv.js` 로 재배포) |
+| 확인필요 | P2 | B 유형으로 만든 프로젝트의 `selected_types` 가 `["A"]` 로 남음 (시나리오 `type` 은 `B`) | 미수정 |
+| 확인필요 | P2 | 훅 영상 클립 호출 4건은 사용량 기록의 `gcp_project` 가 비어 있어 어느 Vertex 계정이 썼는지 알 수 없음 (시나리오·콘티는 `dev1` 7건 · `dev2` 2건으로 기록됨) | 미수정 |
+| 결함 | P1 | 생성 API 가 120초를 넘으면 Vercel 프록시가 연결을 끊음. 화면에서는 그림 콘티에 `HTTP 502`가 뜨고(`다시 시도하기`로 복구), API 로 부르면 `read ETIMEDOUT`. 서버는 계속 생성해 비용은 나감. 운영도 같은 `vercel.json` 프록시 규칙을 씀 | 미수정 |
+| 결함 | P2 | 옛 생성 경로 `POST /v1/jobs` 가 `LINT_FAILED` 로 죽음: `scripts/ad_gate_a_lint.py` 280행 예외 | 미수정 |
+| 기획 | P2 | 그림 콘티 화면 문구는 `네 컷이면 끝나요`인데 콘티는 3장 | 미수정 |
+| 기획 | P2 | 시나리오 글은 약 80초, 콘티는 약 50초 동안 뼈대 화면만 보임. 진행 상황 안내가 없음 | 미수정 |

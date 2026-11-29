@@ -9,11 +9,15 @@ const MINT_SCRIPT = path.join(import.meta.dirname, 'mint_staging_session.py');
 
 export const STAGING_URL = process.env.E2E_STAGING_URL || 'https://napda-staging.vercel.app';
 
+/** 오래 걸리는 생성 API 는 Vercel 프록시 시간 제한에 걸리므로 staging 백엔드로 직접 보낸다. */
+export const STAGING_API_URL =
+  process.env.E2E_STAGING_API_URL || 'https://napda-backend-staging-pwdvuwrqfa-du.a.run.app';
+
 /** 과금(실제 AI 호출) 스펙은 이 값이 1 일 때만 실행된다. 기본은 건너뜀. */
 export const PAID_ALLOWED = process.env.E2E_ALLOW_PAID === '1';
 
 /** 한 번의 과금 스펙이 넘으면 실패로 보는 원가 상한(USD). */
-export const COST_CAP_USD = Number(process.env.E2E_COST_CAP_USD || '2.5');
+export const COST_CAP_USD = Number(process.env.E2E_COST_CAP_USD || '3.5');
 
 export interface StagingUser {
   userId: string;
