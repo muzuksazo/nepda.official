@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-11-29",
-  "commit": "0c79226",
+  "commit": "442610b",
   "repoUrl": "https://github.com/muzuksazo/nepda.official",
   "planDocPath": "tests/E2E_TEST_PLAN.md",
   "overviewImage": "./recordings/e2e_features_overview.png",
@@ -237,6 +237,31 @@
         "원본 23.23s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 1,917 KB) · 프로젝트 prj_de825aa5bf96 · 템플릿 a_domino_docu_3d (mock_documentary)",
         "가격·혜택 생략 + 특징 1개 최소 입력 엣지케이스: 0-10s 스포일러 0건 · 할루시네이션 가격 0건 · 엔드카드 폴백('프로필 링크에서 확인 →') 정상 출력",
         "실서버 QC_READY(job_84296c0a1717) · V_det 1-pass 통과(revisions=0) · 풀 사이클 원가 $0.066924 (총 6회 호출) · 음량 -14.0 LUFS (tail 2s -40.2 dB)"
+      ]
+    },
+    {
+      "id": "E2E-P10",
+      "domain": "creation",
+      "title": "실서버 Track A 무템플릿 100% Gemini 실시간 풀 생성 E2E (피에브 탈취제)",
+      "owner": "me",
+      "env": "live",
+      "status": "pass",
+      "fr": "Track A · 무템플릿 Gemini",
+      "durationSec": 27.93,
+      "sizeKb": 2661,
+      "video": "./recordings/14_live_track_a_zero_template.mp4",
+      "poster": "./recordings/shots/14_live_track_a_zero_template/01_hook_molten_ice.webp",
+      "screenshots": [
+        { "label": "무템플릿 훅 · 용암 위 쇠구슬 코팅 실험", "src": "./recordings/shots/14_live_track_a_zero_template/01_hook_molten_ice.webp" },
+        { "label": "AI 콘티 3컷 (템플릿 폴백 수정 후 실사·3D 생성)", "src": "./recordings/shots/14_live_track_a_zero_template/02_ai_storyboard_fixed.webp" },
+        { "label": "전편 컨택트 시트 (1080×1920 · 27.92s)", "src": "./recordings/shots/14_live_track_a_zero_template/03_contact_sheet.webp" },
+        { "label": "본편 · 팩샷 엔드카드 (PIEV 실촬영본)", "src": "./recordings/shots/14_live_track_a_zero_template/04_packshot_endcard.webp" }
+      ],
+      "checks": [
+        "POST /v1/projects/{pid}/scenarios {provider:'google', use_templates:false} → 템플릿 0건(prebuilt_clip 0 · source!='template') · Anthropic 호출 0건(16회 중 Google 8회 + Inworld 7회 + body_script 1회) · gemini-4-hydrogen 4단계 블라인드 파이프라인으로 '용암 위 쇠구슬 코팅 실험'(extreme_physics_experiment) 자체 발명",
+        "원본 27.92s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,661 KB) · prj_7e6472c20482 · QC_READY(job_56cb992b61c5 · 563.3s) · 총 원가 $1.684034(scenario_a $0.020103 · ref_image $0.0336 · video_clip $1.60 · tts $0.0039 · body_script $0.024006 · body_tts $0.002425) · 음량 -14.1 LUFS (Act 1 -14.4 · Act 2 -13.9 · tail 2s -36.4 LUFS / -40.4 dB)",
+        "발견·수정(P0 · 442610b): 초기 실행(26a1431)에서 _extract_track_a_storyboard가 무템플릿 Track A에서도 템플릿 폴더백으로 댐+테이프 프레임을 반환하던 스플릿-브레인 결함을 수정하고 회귀 테스트 추가 → 재검증(prj_4d294db6469d · staging-442610b)에서 gemini-nano-banana-2.1 3장 실제 AI 콘티 생성($0.1008 · 합산 사이클 기준 ~$1.78) 확인",
+        "솔직한 품질 베이스라인(비차단): 템플릿형 Track A($0.05~$0.06) 대비 약 30배 원가($1.78)의 Custom/Zero-Template 티어이며, Beat 3 style_ref 역행, Beat 4 AI 용기 CGI 광택, 콘티 4컷 일부 분할 프레임, 단일 Inworld TTS 단조로움은 후속 개선 여지로 기록"
       ]
     },
     {
