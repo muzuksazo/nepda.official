@@ -1928,6 +1928,16 @@ def build_projects_router(
         proj = _get_owned_project(project_id, user)
         target_types = list(dict.fromkeys(body.types or proj["selected_types"]))
         seen_ids = {s["scenario_id"] for s in project_store.list_scenarios(project_id)}
+        scenario_cap = int(getattr(settings, "max_scenarios_per_project", 0) or 0)
+        requested = max(1, int(body.count)) * max(1, len(target_types))
+        if scenario_cap > 0 and not _is_internal_user(user) and len(seen_ids) + requested > scenario_cap:
+            # 시안은 무료라 크레딧으로는 막히지 않는다. 모델 호출 전에 프로젝트당 횟수로 막는다.
+            raise _api_error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "SCENARIO_LIMIT_REACHED",
+                f"이 제품으로는 시나리오를 {scenario_cap}개까지 만들 수 있어요. 마음에 드는 것을 골라 주세요.",
+                {"limit": scenario_cap, "existing": len(seen_ids), "requested": requested},
+            )
         effective_provider, ab_override = _resolve_ab_request(
             settings,
             body,

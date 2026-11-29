@@ -76,6 +76,37 @@ class TestProjectDelete(unittest.TestCase):
             self.assertIsNone(store.get_project("prj_quota"))
             self.assertEqual(store.count_user_renders_today("u-quota"), 1)
 
+    def test_free_scenarios_are_capped_per_project_before_any_model_call(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            app, settings, store, _storage = self._setup(root)
+            settings.max_scenarios_per_project = 2
+            client = self._client_for(app, settings, store, "u-cap")
+            created = client.post(
+                "/v1/projects",
+                json={
+                    "product": {"name": "스펀지", "category": "living", "verified_facts": ["물기 흡수"]},
+                    "selected_types": ["A"],
+                    "flow_mode": "guide_first",
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            pid = created.json()["project_id"]
+
+            for _ in range(2):
+                ok = client.post(f"/v1/projects/{pid}/scenarios", json={"types": ["A"], "count": 1})
+                self.assertEqual(ok.status_code, 200, ok.text)
+            self.assertEqual(len(store.list_scenarios(pid)), 2)
+
+            blocked = client.post(f"/v1/projects/{pid}/scenarios", json={"types": ["A"], "count": 1})
+            self.assertEqual(blocked.status_code, 429, blocked.text)
+            self.assertIn("SCENARIO_LIMIT_REACHED", blocked.text)
+            self.assertEqual(len(store.list_scenarios(pid)), 2)
+
+            # 한 번에 여러 개를 요청해 상한을 넘기는 것도 막는다
+            burst = client.post(f"/v1/projects/{pid}/scenarios", json={"types": ["A", "B", "C"], "count": 5})
+            self.assertEqual(burst.status_code, 429, burst.text)
+
     def test_owner_deletes_finished_project_and_its_files(self) -> None:
         with temporary_directory() as td:
             root = Path(td)
