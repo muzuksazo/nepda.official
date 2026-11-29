@@ -103,10 +103,20 @@ def _opening_callback_for_scenario(scenario: Optional[Dict[str, Any]]) -> Option
 
 
 def _hook_lines_for_scenario(scenario: Optional[Dict[str, Any]]) -> List[str]:
-    """훅 나레이션을 장면 순서대로. 본편 첫 문장이 이 말을 이어받는다."""
+    """훅 내용을 장면 순서대로: 장면마다 대사와 화면. 본편이 이 내용을 바탕으로 이어서 말한다 (2026-11-30)."""
     beats = [b for b in ((scenario or {}).get("beats") or []) if isinstance(b, dict)]
     beats.sort(key=lambda b: b["order"] if isinstance(b.get("order"), int) else 0)
-    return [str(b.get("narration") or "").strip() for b in beats if str(b.get("narration") or "").strip()]
+    lines: List[str] = []
+    for beat in beats:
+        narration = " ".join(str(beat.get("narration") or "").split())
+        visual = " ".join(str(beat.get("visual") or "").split())[:80]
+        if not narration and not visual:
+            continue
+        parts = [f'대사 "{narration}"' if narration else "대사 없음"]
+        if visual:
+            parts.append(f"화면: {visual}")
+        lines.append(" / ".join(parts))
+    return lines
 
 
 class HookPipeline:
@@ -528,7 +538,8 @@ class HookPipeline:
         hook_lines(앞 훅의 나레이션)가 있으면 본편 첫 문장이 그 말을 이어받도록 훅별로 만든다 (대본 + 나레이션만 새로, 영상 모델 없음).
         """
         clean_cb = str(opening_callback or "").strip() or None
-        hook = [] if clean_cb else [str(t).strip() for t in (hook_lines or []) if str(t).strip()]
+        # A 직결 컷도 반전 콜백과 함께 훅 내용을 넘겨, 본편이 훅을 바탕으로 이어서 말하게 한다
+        hook = [str(t).strip() for t in (hook_lines or []) if str(t).strip()]
         body = project.get("body") or {}
         # FR-009 본편 (app/body_pipeline.py, POST /v1/projects/{id}/body) 의 manifest: object_keys.body_video / body_srt
         keys = body.get("object_keys") or {}

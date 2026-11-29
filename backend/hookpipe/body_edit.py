@@ -189,21 +189,22 @@ def _body_prompt(
     ranges = ", ".join(f"{c.index}번 0~{c.duration:.1f}초" for c in clips)
     cb = str(opening_callback or "").strip()
     hook = _clean_hook_lines(hook_lines)
+    hook_block = (
+        "시청자가 방금 본 훅 (장면 순서대로):\n" + "\n".join(f"- {t}" for t in hook) + "\n" if hook else ""
+    )
     if cb:
         intro_clause = (
             "이 본편은 A안 반전 훅 직후 바로 이어집니다. 첫 문장(lines[0].narration)은 아래 반전 전환 콜백 문구로 "
             f"자연스럽게 열어 제품 이름(\"{name}\")과 바로 연결하세요.\n"
             f"반전 전환 콜백 오프닝: \"{cb}\"\n"
+            + hook_block
         )
         line1_rule = (
             f"- Line 1 (전환 & 제품명): 위 반전 전환 콜백(\"{cb}\")을 자연스럽게 살려 "
             f"정확한 제품 이름(\"{name}\")을 부르고 무엇인지 소개합니다.\n"
         )
     elif hook:
-        intro_clause = (
-            "이 본편은 아래 훅 영상 바로 뒤에 이어집니다. 시청자는 방금 이 말을 들었습니다:\n"
-            + "\n".join(f"- \"{t}\"" for t in hook) + "\n"
-        )
+        intro_clause = "이 본편은 아래 훅 영상 바로 뒤에 이어집니다.\n" + hook_block
         line1_rule = (
             "- Line 1 (훅 이어받기 & 제품명): 훅의 마지막 말을 이어받아 제품으로 넘어갑니다. 훅 문장을 그대로 "
             f"되풀이하지 않고, 정확한 제품 이름(\"{name}\")을 부르며 무엇인지 소개합니다.\n"
@@ -226,8 +227,15 @@ def _body_prompt(
         + f"- 정확히 3문장(lines 3개), 나레이션 전체 {syllables}음절({limit:g}초) 이내. 할 말이 적으면 더 짧아도 됩니다. "
         + "짧고 또렷하게, '~습니다'체.\n"
         + line1_rule
-        + "- Line 2 (검증된 핵심 효능): 위 제품 사실(verified_facts)에 있는 핵심 효능만 말합니다.\n"
+        + (
+            "- 본편 세 문장 모두 훅에서 이어지는 한 이야기입니다. 훅이 보여 준 상황·궁금증·비유를 본편에서 이어서 풀고, "
+            "훅과 상관없는 일반 제품 소개로 따로 놀지 않습니다.\n"
+            "- Line 2 (검증된 핵심 효능): 위 제품 사실(verified_facts)에 있는 효능만, 훅의 상황과 이어지게 말합니다.\n"
+            if hook
+            else "- Line 2 (검증된 핵심 효능): 위 제품 사실(verified_facts)에 있는 핵심 효능만 말합니다.\n"
+        )
         + f"- Line 3 (클로징 / CTA): 제품 이름(\"{name}\")을 다시 각인하며 훅을 깔끔하게 회수하는 클로징 펀치"
+        + ("(훅에 나온 핵심 단어나 장면 하나를 다시 불러 연결)" if hook else "")
         + offer_closer
         + " + 행동 유도(예: \"지금 프로필 링크에서 확인해 보세요.\" 또는 재치 있는 마감).\n"
         + "- 세 문장은 따로 노는 나열이 아니라 한 이야기로 이어집니다. 앞 문장을 받는 말(그래서, 덕분에, 이렇게 등)로 "

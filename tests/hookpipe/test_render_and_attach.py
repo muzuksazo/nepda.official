@@ -469,9 +469,29 @@ class SharedBody(unittest.TestCase):
             self.assertIn(line, prompt)
         self.assertIn("훅의 마지막 말을 이어받아", prompt)
         self.assertIn("한 이야기로 이어집니다", prompt)
+        self.assertIn("세 문장 모두 훅에서 이어지는", prompt)  # 본편 전체가 훅을 바탕으로 말한다
+        self.assertIn("훅의 상황과 이어지게", prompt)
+        self.assertIn("핵심 단어나 장면 하나를 다시 불러", prompt)
         self.assertNotIn("훅 내용과 상관없이", prompt)
+        # A 직결 컷: 반전 콜백으로 열되 훅 내용도 함께 받는다
+        a_prompt = _body_prompt(PRODUCT, clips, 10.0, opening_callback="그래서 준비했습니다", hook_lines=hook)
+        self.assertIn("그래서 준비했습니다", a_prompt)
+        self.assertIn(hook[0], a_prompt)
+        self.assertIn("세 문장 모두 훅에서 이어지는", a_prompt)
         # 훅이 없으면 예전처럼 제품만 설명한다
-        self.assertIn("훅 내용과 상관없이", _body_prompt(PRODUCT, clips, 10.0))
+        plain = _body_prompt(PRODUCT, clips, 10.0)
+        self.assertIn("훅 내용과 상관없이", plain)
+        self.assertNotIn("세 문장 모두 훅에서", plain)
+
+    def test_hook_lines_carry_each_beats_line_and_picture(self) -> None:
+        from hookpipe.service import _hook_lines_for_scenario
+
+        lines = _hook_lines_for_scenario({"beats": [
+            {"order": 2, "narration": "", "visual": "정지"},
+            {"order": 1, "narration": "댐에 테이프 백 겹이면?", "visual": "거대한 댐 균열"},
+            {"order": 3, "narration": "", "visual": ""},
+        ]})
+        self.assertEqual(lines, ['대사 "댐에 테이프 백 겹이면?" / 화면: 거대한 댐 균열', "대사 없음 / 화면: 정지"])
 
     def test_each_hook_gets_a_body_that_picks_up_its_narration(self) -> None:
         with temporary_directory() as td:
