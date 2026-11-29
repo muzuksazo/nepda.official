@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 logger = logging.getLogger("hookpipe.a_templates")
 
 STORAGE_SCHEME = "storage:"
-DIRECT_MIN_SEC, DIRECT_MAX_SEC = 8.0, 12.0
+DIRECT_MIN_SEC, DIRECT_MAX_SEC = 8.0, 16.0
 AI_LANDING_MIN_TOTAL_SEC, AI_LANDING_MAX_TOTAL_SEC = 13.0, 20.0
 LANDING_MIN_SEC, LANDING_MAX_SEC = 3.5, 4.5
 LEGACY_LANDING_MIN_SEC, LEGACY_LANDING_MAX_SEC = 3.0, 7.0
@@ -206,7 +206,7 @@ CRITIC_SCHEMA: Dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 PLAN_SYSTEM = """당신은 바이럴 숏폼 광고 Track A(무맥락 다큐/밈 반전) 수석 기획자입니다.
-앞부분은 제품과 무관한 3D 물리 실험/밈 템플릿(8~10초) + 0.3초 정지 인터럽트이고,
+앞부분은 제품과 무관한 3D 물리 실험/밈 템플릿(8~15초) + 0.3초 정지 인터럽트이고,
 그 직후 실제 업로드 촬영본(본편)으로 컷하면서 재치 있는 반전 콜백 한 줄로 제품 실물을 공개합니다.
 
 규칙:
@@ -218,6 +218,7 @@ PLAN_SYSTEM = """당신은 바이럴 숏폼 광고 Track A(무맥락 다큐/밈 
 3. bridge_reason: 왜 이 템플릿의 물리/상황 법칙이 제품의 검증된 사실(verified_facts)과 자연스럽게 이어지는지 한 줄.
 4. front_narration: Beat 1 템플릿 영상 전체(85~95% 길이)를 꽉 채워 읽는 생생한 한국어 다큐/밈 나레이션.
    - 10초 클립 기준 48~62음절(초당 4.5~6.2음절, 최대 6.5음절/초)로 2~3초 공백(dead air)이 생기지 않게 씁니다.
+   - 단, 목록에 `[원본 멀티캐스트 보이스·HUD·자막 내장(template_native)]`으로 표시된 템플릿은 원본 대사/게임음이 그대로 재생되므로 front_narration을 빈 문자열("")로 두고 twist_callback_line으로 마지막 펀치라인을 받아 반전하세요.
    - 브랜드명·정확한 제품명·제품 카테고리 스포일러 0%.
    - 겹치는 일반 명사(예: '테이프')는 '접착띠' / '한 겹씩' 등으로 바꿔 씁니다.
    - 리스킨 클리셰('속보입니다', '단 한 집만', '온 동네') 금지.
@@ -239,6 +240,7 @@ CRITIC_SYSTEM = """당신은 숏폼 광고 Track A(무맥락 반전) 전담 비�
    - 예: 방수 테이프인데 댐 균열 템플릿(a_dam_tape_3d)을 놔두고 엉뚱한 도미노를 골랐다면 FAIL.
 2. tone_and_twist (Track A 톤 & 반전 펀치):
    - 앞부분은 몰입감 있는 다큐/밈 리듬(공백 없이 85~95% 채움)이고, twist_callback_line은 능청스럽고 재치 있어야 함.
+   - 단, `template_native`(원본 멀티캐스트 보이스·HUD·자막 내장) 템플릿은 Beat 1 narration이 비어 있고 원본 대사/게임음이 그대로 재생되는 것이 정상 규격임(무음 공백 결함 아님).
    - 딱딱한 보도/기업체("~습니다" 나열)나 C안식 스펙 나열('딱 좋아요', '강력 추천', '소개합니다')이면 FAIL.
 3. double_zero_spoiler (반전 전 Double-Zero 스포일러 검사):
    - Beat 1 나레이션·자막에 브랜드명, 제품명, 제품 카테고리 스포일러가 새면 FAIL.
@@ -260,7 +262,7 @@ REVISE_SYSTEM = """당신은 Track A 시나리오 정밀 수정·포맷 실행�
 - Critic이 템플릿 교체를 명시하지 않았다면 기존 template_id를 유지합니다.
 - 템플릿 고유 단어와 제품 일반 명사(예: '테이프')가 겹치면 템플릿을 바꾸지 말고,
   front_narration과 front_caption_cues에서만 자연스럽게 바꿔 쓰세요 (예: '테이프' → '접착띠' / '한 겹씩').
-- front_narration은 클립 길이의 85~95%를 채우되 초당 6.5음절 이하로 맞춥니다(공백/dead air 방지).
+- front_narration은 클립 길이의 85~95%를 채우되 초당 6.5음절 이하로 맞춥니다(공백/dead air 방지). 단, `template_native` 템플릿은 원본 음성을 보존하므로 front_narration을 빈 문자열("")로 유지합니다.
 - front_caption_cues는 2~3개의 타임드 한국어 자막(각 2줄 이내, 한 줄 22자 이내, 이모지 금지).
 - twist_callback_line은 능청스럽고 재치 있는 한국어 한 문장(verified_facts 근거, C안식 클리셰·과장 금지).
 - AI landing 모드에서는 landing.duration_sec를 3.5~4.5초로 맞추고 visual을 단일 컷으로 유지합니다."""
@@ -625,6 +627,19 @@ def _clean_caption_cues(raw_cues: Any) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
+def _is_native_audio_template(template: Optional[Dict[str, Any]]) -> bool:
+    return str((template or {}).get("audio_mode") or "").strip().lower() == "template_native"
+
+
+def _is_native_audio_beat(
+    beat: Optional[Dict[str, Any]],
+    template: Optional[Dict[str, Any]] = None,
+) -> bool:
+    if isinstance(beat, dict) and str(beat.get("audio_mode") or "").strip().lower() == "template_native":
+        return True
+    return _is_native_audio_template(template)
+
+
 def _format_template_catalog_lines(templates: Sequence[Dict[str, Any]]) -> List[str]:
     lines: List[str] = []
     for t in sorted(templates, key=lambda item: str(item.get("template_id") or "")):
@@ -639,9 +654,14 @@ def _format_template_catalog_lines(templates: Sequence[Dict[str, Any]]) -> List[
         preview = story[:160] if story else " / ".join(cues)[:160]
         tags = [str(x).strip() for x in (t.get("tags") or []) if str(x).strip()][:8]
         tag_str = f" | 태그: {', '.join(tags)}" if tags else ""
+        native_note = (
+            " [원본 멀티캐스트 보이스·HUD·자막 내장(template_native): 0~15초는 원본 대사/게임음 그대로 재생되며 TTS를 덮어쓰지 않음. twist_callback_line으로 마지막 펀치라인을 받아 제품으로 반전하세요]"
+            if _is_native_audio_template(t)
+            else ""
+        )
         lines.append(
             f"- {t['template_id']} | 법칙: {t.get('abstract_law', '')} | 장르: {t.get('genre', '')} | "
-            f"{front:.1f}초 | 제목: {t.get('hook_title', '')}{tag_str} | 내용: {preview}"
+            f"{front:.1f}초 | 제목: {t.get('hook_title', '')}{tag_str} | 내용: {preview}{native_note}"
         )
     return lines
 
@@ -763,12 +783,17 @@ def _revise_user_prompt(
     if template is not None:
         front_dur = sum(float(b.get("duration_sec") or 0) for b in template["beats"] if b.get("clip"))
         if front_dur > 0:
-            target_min = int(round(front_dur * 4.5))
-            target_max = int(round(front_dur * 6.2))
-            lines.append(
-                f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 → front_narration 목표 길이: 약 {target_min}~{target_max}음절 "
-                f"(85~95% 채움, 최대 {MAX_SYLLABLES_PER_SEC:g}음절/초)."
-            )
+            if _is_native_audio_template(template):
+                lines.append(
+                    f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 (template_native — 원본 음성·자막 내장이므로 front_narration은 \"\" 유지)."
+                )
+            else:
+                target_min = int(round(front_dur * 4.5))
+                target_max = int(round(front_dur * 6.2))
+                lines.append(
+                    f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 → front_narration 목표 길이: 약 {target_min}~{target_max}음절 "
+                    f"(85~95% 채움, 최대 {MAX_SYLLABLES_PER_SEC:g}음절/초)."
+                )
     if det_errors:
         lines += ["", "결정론적 규칙 위반 (모두 수정 필수):", *[f"- {e}" for e in det_errors]]
     if overlap_leaks:
@@ -855,6 +880,7 @@ def _critic_prompt(
                 "abstract_law": plan.get("abstract_law"),
                 "bridge_reason": plan.get("bridge_reason"),
                 "twist_callback_line": scenario.get("ad_spec", {}).get("twist_callback_line"),
+                "hook_audio_mode": scenario.get("ad_spec", {}).get("hook_audio_mode"),
                 "hook_duration_sec": scenario.get("hook_duration_sec"),
                 "beats": [
                     {
@@ -863,6 +889,8 @@ def _critic_prompt(
                         "duration_sec": b.get("duration_sec"),
                         "shows_product": b.get("shows_product"),
                         "hold": b.get("hold"),
+                        "audio_mode": b.get("audio_mode"),
+                        "burned_captions": b.get("burned_captions"),
                         "visual": b.get("visual"),
                         "narration": b.get("narration"),
                         "caption": b.get("caption"),
@@ -913,12 +941,17 @@ def _revise_prompt(
     if template is not None:
         front_dur = sum(float(b.get("duration_sec") or 0) for b in template["beats"] if b.get("clip"))
         if front_dur > 0:
-            target_min = int(round(front_dur * 4.5))
-            target_max = int(round(front_dur * 6.2))
-            lines.append(
-                f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 → front_narration 목표 길이: 약 {target_min}~{target_max}음절 "
-                f"(85~95% 채움, 최대 {MAX_SYLLABLES_PER_SEC:g}음절/초)."
-            )
+            if _is_native_audio_template(template):
+                lines.append(
+                    f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 (template_native — 원본 음성·자막 내장이므로 front_narration은 \"\" 유지)."
+                )
+            else:
+                target_min = int(round(front_dur * 4.5))
+                target_max = int(round(front_dur * 6.2))
+                lines.append(
+                    f"선택 템플릿 Beat 1 길이: {front_dur:.2f}초 → front_narration 목표 길이: 약 {target_min}~{target_max}음절 "
+                    f"(85~95% 채움, 최대 {MAX_SYLLABLES_PER_SEC:g}음절/초)."
+                )
     if det_errors:
         lines += ["", "결정론적 규칙 위반 (모두 수정 필수):", *[f"- {e}" for e in det_errors]]
     if overlap_leaks:
@@ -1054,6 +1087,16 @@ def repair_plan_deterministically(
     repaired = copy.deepcopy(plan)
     repair_log: List[str] = []
 
+    is_native_audio = _is_native_audio_template(template) or any(
+        _is_native_audio_beat(b)
+        for b in ((template or {}).get("beats") or [])
+        if isinstance(b, dict)
+    )
+    if is_native_audio:
+        if str(repaired.get("front_narration") or ""):
+            repair_log.append("clear_native_narration:front_narration")
+        repaired["front_narration"] = ""
+
     # 1) Strip emojis from narration, callback, cues, and landing fields
     for field in ("front_narration", "twist_callback_line"):
         raw_val = repaired.get(field)
@@ -1095,11 +1138,12 @@ def repair_plan_deterministically(
                 replacement = OVERLAP_PARAPHRASE_MAP.get(word) or OVERLAP_PARAPHRASE_MAP.get(word.strip())
                 if not replacement:
                     continue
-                narr = str(repaired.get("front_narration") or "")
-                new_narr, changed_narr = _replace_overlap_word(narr, word, replacement)
-                if changed_narr:
-                    repaired["front_narration"] = new_narr
-                    repair_log.append(f"overlap_paraphrase:front_narration:{word}->{replacement}")
+                if not is_native_audio:
+                    narr = str(repaired.get("front_narration") or "")
+                    new_narr, changed_narr = _replace_overlap_word(narr, word, replacement)
+                    if changed_narr:
+                        repaired["front_narration"] = new_narr
+                        repair_log.append(f"overlap_paraphrase:front_narration:{word}->{replacement}")
                 new_cues: List[str] = []
                 changed_cues = False
                 for c in cues:
@@ -1257,6 +1301,8 @@ def _violations(
         narr = str(b.get("narration") or "")
         cap = str(b.get("caption") or "")
         is_hold = bool(b.get("hold")) or (dur < 1.0 and not narr.strip() and not b.get("prebuilt_clip"))
+        is_landing_beat = bool(b.get("shows_product")) or str(b.get("role") or "") == "담백한 실물 착지"
+        is_native_beat = (not is_hold) and (not is_landing_beat) and _is_native_audio_beat(b, template)
 
         if EMOJI_RE.search(narr):
             errors.append(f"장면 {order}: 나레이션에 이모지 사용 금지.")
@@ -1281,8 +1327,8 @@ def _violations(
                 errors.append(
                     f"장면 {order}: 나레이션이 장면 길이에 비해 깁니다 ({hangul_syl / dur:.1f}음절/초 > {MAX_SYLLABLES_PER_SEC:g})."
                 )
-            # Dead-air guard on long single prebuilt beat in direct-cut / orchestrated mode
-            if (not use_ai_landing) and b.get("prebuilt_clip") and dur >= 6.0:
+            # Dead-air guard on long single prebuilt beat in direct-cut / orchestrated mode (skip for native-audio beats)
+            if (not use_ai_landing) and (not is_native_beat) and b.get("prebuilt_clip") and dur >= 6.0:
                 eff_syl = _effective_syllable_count(narr)
                 if eff_syl / dur < MIN_FRONT_SYLLABLES_PER_SEC:
                     errors.append(
@@ -1346,6 +1392,10 @@ def _assemble(
     prebuilt_indices = [i for i, b in enumerate(front) if b.get("clip")]
     single_front_clip = len(prebuilt_indices) == 1
 
+    is_native_audio = _is_native_audio_template(template)
+    raw_burned = template.get("burned_captions") if "burned_captions" in template else True
+    native_burned_captions = (True if raw_burned is None else bool(raw_burned)) if is_native_audio else False
+
     planned_front_narration = str(picked.get("front_narration") or "").strip()
     planned_front_cues = _clean_caption_cues(picked.get("front_caption_cues"))
 
@@ -1375,7 +1425,16 @@ def _assemble(
         cues = _clean_caption_cues(b.get("caption_cues"))
         caption = _clean_caption_lines(str(b.get("caption") or ""))
 
-        if single_front_clip and idx == prebuilt_indices[0]:
+        if is_native_audio and is_clip:
+            narration = ""
+            if single_front_clip and idx == prebuilt_indices[0]:
+                if cues:
+                    if not caption:
+                        caption = cues[0]
+                elif planned_front_cues:
+                    cues = planned_front_cues
+                    caption = cues[0]
+        elif single_front_clip and idx == prebuilt_indices[0]:
             if planned_front_narration:
                 narration = planned_front_narration
             if planned_front_cues:
@@ -1393,6 +1452,9 @@ def _assemble(
             "caption": caption,
             "shows_product": False,
         }
+        if is_native_audio and is_clip:
+            beat["audio_mode"] = "template_native"
+            beat["burned_captions"] = native_burned_captions
         if cues:
             beat["caption_cues"] = cues
         if is_clip:
@@ -1436,6 +1498,25 @@ def _assemble(
     abstract_law = str(picked.get("abstract_law") or template.get("abstract_law") or "").strip()
     twist_callback_line = str(picked.get("twist_callback_line") or "").strip()
 
+    ad_spec: Dict[str, Any] = {
+        "track_archetype": "A_bgrade_reversal",
+        "source": "template",
+        "template_id": chosen_tid,
+        "track_a_template_id": chosen_tid,
+        "a_genre_archetype": template.get("genre"),
+        "abstract_law": abstract_law,
+        "bridge_reason": str(picked.get("bridge_reason") or "").strip(),
+        "twist_callback_line": twist_callback_line,
+        "product_taboo_keywords": [str(w) for w in picked.get("product_taboo_keywords") or []],
+        "silence_gap_sec": float(pause["duration_sec"]) if pause else None,
+        "ai_landing": bool(ai_landing),
+        "hook_audio_mode": "template_native" if is_native_audio else "tts_narration",
+        "pre_twist_ratio": round(front_sec / total, 3) if total else None,
+        "payoff_ratio": round(landing_sec / total, 3) if total else None,
+    }
+    if is_native_audio:
+        ad_spec["hook_burned_captions"] = native_burned_captions
+
     return {
         "scenario_id": f"sc_{str(worker_input['project_id'])[-6:]}_A{int(worker_input.get('round', 1))}_{uuid.uuid4().hex[:4]}",
         "round": int(worker_input.get("round", 1)),
@@ -1445,21 +1526,7 @@ def _assemble(
         "body_duration_sec": 0.0,
         "replacement_test_note": str(picked.get("replacement_test_note") or ""),
         "beats": beats,
-        "ad_spec": {
-            "track_archetype": "A_bgrade_reversal",
-            "source": "template",
-            "template_id": chosen_tid,
-            "track_a_template_id": chosen_tid,
-            "a_genre_archetype": template.get("genre"),
-            "abstract_law": abstract_law,
-            "bridge_reason": str(picked.get("bridge_reason") or "").strip(),
-            "twist_callback_line": twist_callback_line,
-            "product_taboo_keywords": [str(w) for w in picked.get("product_taboo_keywords") or []],
-            "silence_gap_sec": float(pause["duration_sec"]) if pause else None,
-            "ai_landing": bool(ai_landing),
-            "pre_twist_ratio": round(front_sec / total, 3) if total else None,
-            "payoff_ratio": round(landing_sec / total, 3) if total else None,
-        },
+        "ad_spec": ad_spec,
     }
 
 
@@ -1606,7 +1673,9 @@ def make_template_scenario(
             if excluded_ids and tid in excluded_ids:
                 det_errors.append(f"이미 사용한 템플릿은 제외해야 합니다: {tid!r}")
             _, overlapping_words = _split_taboo_keywords(product, taboo, template)
-            overlap_leaks = _overlapping_leaks_in_front(scenario, overlapping_words)
+            overlap_leaks = (
+                [] if _is_native_audio_template(template) else _overlapping_leaks_in_front(scenario, overlapping_words)
+            )
             needs_paraphrase = bool(overlap_leaks) and rev < revisions_cap
 
             # 규칙 검사를 통과하면 비평 게이트 없이 바로 쓴다 (시나리오 대기 시간 단축, 2026-11-29).

@@ -833,11 +833,22 @@ class HookPipeline:
             try:
                 clip_audio_preserved = False
                 twist_sec: Optional[float] = None
+                ad_spec = scenario.get("ad_spec")
+                ad_spec_dict = ad_spec if isinstance(ad_spec, dict) else {}
+                hook_audio_mode = str(ad_spec_dict.get("hook_audio_mode") or "").strip().lower()
+                if not hook_audio_mode and any(
+                    isinstance(b, dict) and str(b.get("audio_mode") or "").strip().lower() == "template_native"
+                    for b in (scenario.get("beats") or [])
+                ):
+                    hook_audio_mode = "template_native"
                 render_meta_path = out_dir / "render_meta.json"
                 if render_meta_path.is_file():
                     try:
                         render_meta = json.loads(render_meta_path.read_text(encoding="utf-8"))
                         clip_audio_preserved = bool(render_meta.get("clip_audio_preserved"))
+                        meta_audio_mode = str(render_meta.get("hook_audio_mode") or "").strip().lower()
+                        if meta_audio_mode:
+                            hook_audio_mode = meta_audio_mode
                         raw_twist = render_meta.get("twist_sec")
                         if raw_twist is not None:
                             parsed_twist = float(raw_twist)
@@ -861,6 +872,7 @@ class HookPipeline:
                     tmp_dir=job_dir / "_audio_mix",
                     hook_bgm_db=-21.0 if clip_audio_preserved else -17.0,
                     endcard_sec=applied_endcard_sec,
+                    skip_hook_bgm=(hook_audio_mode == "template_native"),
                 )
                 if mixed_lufs is not None:
                     joined.lufs = mixed_lufs
