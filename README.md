@@ -31,7 +31,7 @@
 | 메뉴 | 어디에 썼나 | 맡은 사람 |
 |---|---|---|
 | **서브에이전트 · 훅 · 스킬** | `skills/` 4종 블루프린트 스킬, Track A Neon Planner + 5축 Critic Gate + Hydrogen Executor + `V_det` 0원 수선기(`backend/hookpipe/a_templates.py`), Track B/C 규칙 검사기 및 `check.py` 자동 재생성 루프 | 윤여원, 이시우, 강상윤 |
-| **Playwright QA** | 로컬 풀스택(`E2E-L01~L14b`) 및 실서버(`E2E-P01~P07`, [`E2E-P09`](./tests/E2E_TEST_PLAN.md)) Playwright/라이브 자동 녹화 16편(`tests/e2e_recordings/`), [`run_live_track_a_diversity.py`](./tests/e2e_scripts/run_live_track_a_diversity.py), `run_local_l08_l10_l12.mjs`, GitHub Pages 영상/스크린샷 QA 대시보드 | 윤여원 |
+| **Playwright QA** | 로컬 풀스택(`E2E-L01~L14b`) 및 실서버(`E2E-P01~P07`, [`E2E-P09~P09d`](./tests/E2E_TEST_PLAN.md)) Playwright/라이브 자동 녹화 19편(`tests/e2e_recordings/`), [`run_live_track_a_diversity.py`](./tests/e2e_scripts/run_live_track_a_diversity.py), `run_local_l08_l10_l12.mjs`, GitHub Pages 영상/스크린샷 QA 대시보드 | 윤여원 |
 | **데이터 분석 · 차트** | Admin 사용량·원가 대시보드(`/admin`, `AdminUsagePage.tsx`): 트랙별 1사이클 평균 단가(`by_cycle`), 단계별 1회/1사이클 누적 지연 비중(`by_stage`), Vertex 다중 계정 라운드로빈 원가 귀속(`by_billing_account`) | 윤여원 |
 | **크롤링** | FR-001 제품 URL 안전 크롤링·메타 파싱 및 SSRF 사설망 차단(`backend/app/product_enrichment.py`), Track B 제품 웹 조사(`backend/bridge-dev/b/src/research.ts`) | 윤여원, 이시우 |
 | **Claude Design** | `DESIGN.md` 기반 Storybook 디자인 시스템(`#1A1A1A`/`#D6FF3F`/`#FF0062`), 8단계 위저드(`Flow.stories.tsx`), 4종 Figma 썸네일 SSOT(`thumbnail_ssot.json`) | `@jvvy0901`, 윤여원 |
@@ -75,8 +75,8 @@
 | **팩샷 엔드카드 자막 침범** | 엔드카드 없음 | 하단 자막 유입 + `·` 고아 줄바꿈 | **0건** (`0..0.69*h` 크롭 + `·` 분할) | 시각 결함 0건 |
 | **출력 오디오 · 영상 규격** | `27.0s` (아웃트로 없음) | `22.7s` | **`23.47s`, `1080×1920` 30fps, `-14.20 LUFS`** | 3-Bus BGM/SFX + 2.0s 엔드카드 |
 
-### 실서버 Track A 6종 다양성 · 엣지케이스 검증 (`E2E-P09`, 스테이징 8케이스 · 4종 풀 렌더)
-- **실행기**: [`tests/e2e_scripts/run_live_track_a_diversity.py`](./tests/e2e_scripts/run_live_track_a_diversity.py) · **대시보드 기록**: [`E2E-P09` (`tests/E2E_TEST_PLAN.md`)](./tests/E2E_TEST_PLAN.md) · [`13_live_track_a_diversity.mp4`](./tests/e2e_recordings/13_live_track_a_diversity.mp4)
+### 실서버 Track A 6종 다양성 · 엣지케이스 검증 (`E2E-P09` + `E2E-P09a~d`, 스테이징 8케이스 · 4종 풀 렌더)
+- **실행기**: [`tests/e2e_scripts/run_live_track_a_diversity.py`](./tests/e2e_scripts/run_live_track_a_diversity.py) · **대시보드 기록**: [`E2E-P09` (`tests/E2E_TEST_PLAN.md`)](./tests/E2E_TEST_PLAN.md) · 풀 영상 4편: [`13a`](./tests/e2e_recordings/13a_live_track_a_jet_umbrella.mp4) · [`13b`](./tests/e2e_recordings/13b_live_track_a_ps2_cafe.mp4) · [`13c`](./tests/e2e_recordings/13c_live_track_a_office_drama.mp4) · [`13d`](./tests/e2e_recordings/13d_live_track_a_minimal_domino.mp4)
 - **검증 결과**: 7종 이종 제품 + Round 2 `"더 뽑기"` 중복 제거(총 8케이스)에서 **활성 템플릿 6/6 전수 히트**, 기대 매칭 **6/6 (100.0%)**, 0–10s 스포일러 **0건**, `V_det` 1-pass **8/8 (100.0%)**, 4종 풀 렌더(`1080×1920`, `-14.0~-14.2 LUFS`) 평균 사이클 원가 **`$0.067511`** (전체 스위트 `$0.426585`) 달성.
 
 ---
