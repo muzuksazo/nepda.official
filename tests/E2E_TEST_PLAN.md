@@ -114,6 +114,8 @@
 
 ## 4. 표준 실행 명령어
 
+> **Playwright 묶음(`local` · `staging` · `live`) 사용법은 [frontend/e2e/README.md](../frontend/e2e/README.md)를 보세요.** 평소에는 `npm --prefix frontend run test:e2e:local`(과금 없음)만 돌리면 되고, 실제 AI 생성 확인은 `staging` 묶음에서 합니다.
+
 ### 4-1. 오프라인 전체 회귀 + 빌드
 ```bash
 .venv/bin/python scripts/test-python.py
