@@ -490,8 +490,15 @@ class SharedBody(unittest.TestCase):
                 work_root=str(root / "work"),
                 output_dir=str(root / "outputs"), db_path=str(root / "napda.db"), daily_render_limit=10,
             )
+            def _distinct_scenario(t: str) -> Dict[str, Any]:
+                scenario = dict(worker_scenario(t, f"sc_{t}_01"))
+                beats = list(scenario["beats"])
+                beats[0] = {**beats[0], "narration": f"{t} 훅 첫 문장입니다."}
+                scenario["beats"] = beats
+                return scenario
+
             app = create_app(settings=settings, google_token_verifier=fake_google_verifier,
-                             scenario_generator=lambda p, types, prov: [worker_scenario(t, f"sc_{t}_01") for t in types],
+                             scenario_generator=lambda p, types, prov: [_distinct_scenario(t) for t in types],
                              provider_factory=lambda _s: provider, body_writer=counting_writer)
             client = TestClient(app)
             login_client(client)

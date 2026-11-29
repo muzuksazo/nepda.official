@@ -42,14 +42,36 @@ interface StageRow {
   output_description?: string;
   calls: number;
   cache_hits: number;
+  project_count?: number;
+  cached_tokens?: number;
   input_tokens: number;
   output_tokens: number;
   thinking_tokens: number;
   media_unit: string | null;
   media_qty: number;
   estimated_cost_usd: number;
+  avg_calls_per_project?: number;
+  avg_cost_per_call_usd?: number;
+  avg_cost_per_project_usd?: number;
+  cost_share_pct?: number;
   unpriced_calls: number;
   avg_latency_ms: number;
+}
+
+interface CycleUnitCostRow {
+  track: string;
+  label: string;
+  project_count: number;
+  completed_cycles: number;
+  total_cost_usd: number;
+  avg_cost_per_project_usd: number;
+  completed_total_cost_usd: number;
+  avg_cost_per_completed_cycle_usd: number | null;
+  min_completed_cycle_cost_usd: number | null;
+  max_completed_cycle_cost_usd: number | null;
+  avg_calls_per_completed_cycle: number | null;
+  avg_latency_ms_per_completed_cycle: number | null;
+  avg_cached_tokens_per_project: number;
 }
 
 interface ProjectUsageRow {
@@ -164,6 +186,7 @@ interface PricingRow {
 interface AdminUsageSummaryResponse {
   days: number;
   totals: UsageTotals;
+  by_cycle?: CycleUnitCostRow[];
   by_provider_model: ProviderModelRow[];
   by_stage: StageRow[];
   recent_projects: ProjectUsageRow[];
@@ -522,6 +545,7 @@ export function AdminUsagePage({
 
   const totals = summary?.totals;
   const rate = summary?.usd_krw_rate ?? null;
+  const allCycleRow = summary?.by_cycle?.find((row) => row.track === 'ALL');
 
   return (
     <div className="napda-admin">
@@ -686,7 +710,97 @@ export function AdminUsagePage({
                 {totals.project_count > 0
                   ? fmtUsd(totals.estimated_cost_usd / totals.project_count, rate)
                   : '$0.0000'}
+                {allCycleRow &&
+                  allCycleRow.completed_cycles > 0 &&
+                  allCycleRow.avg_cost_per_completed_cycle_usd !== null && (
+                    <>
+                      {' · '}
+                      <strong className="napda-admin-val-strong">
+                        완성 {fmtNum(allCycleRow.completed_cycles)}사이클 평균{' '}
+                        {fmtUsd(allCycleRow.avg_cost_per_completed_cycle_usd, rate)}
+                      </strong>
+                    </>
+                  )}
               </div>
+            </div>
+          </section>
+        )}
+
+        {summary && (
+          <section className="napda-admin-card">
+            <div className="napda-admin-card-head">
+              <h2 className="napda-admin-card-title">
+                한 사이클당 평균 단가 (완성 영상 1편 기준 · 트랙별)
+              </h2>
+            </div>
+            <div className="napda-admin-table-wrap">
+              <table className="napda-admin-table">
+                <thead>
+                  <tr>
+                    <th>트랙 구분</th>
+                    <th className="num">완성 / 전체</th>
+                    <th className="num">완성 1사이클 평균 단가</th>
+                    <th className="num">최소 ~ 최대 (완성)</th>
+                    <th className="num">전체 건당 평균</th>
+                    <th className="num">사이클당 평균 호출</th>
+                    <th className="num">사이클당 평균 지연</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!summary.by_cycle || summary.by_cycle.length === 0 ? (
+                    <tr>
+                      <td colSpan={7}>집계된 사이클 데이터가 없습니다.</td>
+                    </tr>
+                  ) : (
+                    summary.by_cycle.map((row) => (
+                      <tr
+                        key={row.track}
+                        className={row.track === 'ALL' ? 'napda-admin-cycle-all-row' : undefined}
+                      >
+                        <td>
+                          <span className="napda-admin-badge">{row.track}</span>{' '}
+                          <strong>{row.label}</strong>
+                          {row.avg_cached_tokens_per_project > 0 && (
+                            <div className="napda-admin-mono">
+                              평균 캐시 {fmtNum(row.avg_cached_tokens_per_project)} tok
+                            </div>
+                          )}
+                        </td>
+                        <td className="num">
+                          {fmtNum(row.completed_cycles)} / {fmtNum(row.project_count)}건
+                        </td>
+                        <td className="num">
+                          {row.completed_cycles > 0 && row.avg_cost_per_completed_cycle_usd !== null ? (
+                            <strong className="napda-admin-val-strong">
+                              {fmtUsd(row.avg_cost_per_completed_cycle_usd, rate)}
+                            </strong>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td className="num">
+                          {row.completed_cycles > 0 &&
+                          row.min_completed_cycle_cost_usd !== null &&
+                          row.max_completed_cycle_cost_usd !== null
+                            ? `${fmtUsd(row.min_completed_cycle_cost_usd)} ~ ${fmtUsd(row.max_completed_cycle_cost_usd)}`
+                            : '-'}
+                        </td>
+                        <td className="num">{fmtUsd(row.avg_cost_per_project_usd, rate)}</td>
+                        <td className="num">
+                          {row.completed_cycles > 0 && row.avg_calls_per_completed_cycle !== null
+                            ? `${row.avg_calls_per_completed_cycle.toFixed(1)}회`
+                            : '-'}
+                        </td>
+                        <td className="num">
+                          {row.completed_cycles > 0 && row.avg_latency_ms_per_completed_cycle !== null
+                            ? `${(row.avg_latency_ms_per_completed_cycle / 1000).toFixed(1)}s`
+                            : '-'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </section>
         )}
@@ -1507,7 +1621,7 @@ export function AdminUsagePage({
         {summary && (
           <section className="napda-admin-card">
             <div className="napda-admin-card-head">
-              <h2 className="napda-admin-card-title">단계별 사용량 (Stage Breakdown)</h2>
+              <h2 className="napda-admin-card-title">단계별 사용량 · 평균 단가 (Stage Breakdown)</h2>
             </div>
             <div className="napda-admin-table-wrap">
               <table className="napda-admin-table">
@@ -1516,36 +1630,68 @@ export function AdminUsagePage({
                     <th>단계</th>
                     <th>생성 산출물</th>
                     <th className="num">호출(캐시)</th>
-                    <th className="num">입력 토큰</th>
-                    <th className="num">출력(+생각) 토큰</th>
-                    <th>미디어</th>
-                    <th className="num">추정 비용</th>
+                    <th className="num">프로젝트</th>
+                    <th className="num">사이클당 호출</th>
+                    <th className="num">1회 호출 평균 단가</th>
+                    <th className="num">1사이클 평균 단가</th>
+                    <th className="num">누적 추정 비용</th>
+                    <th className="num">비중</th>
                     <th className="num">평균 지연</th>
                   </tr>
                 </thead>
                 <tbody>
                   {summary.by_stage.length === 0 ? (
                     <tr>
-                      <td colSpan={8}>데이터 없음</td>
+                      <td colSpan={10}>데이터 없음</td>
                     </tr>
                   ) : (
-                    summary.by_stage.map((row) => (
-                      <tr key={row.stage}>
-                        <td>
-                          <strong>{row.stage_label || row.stage}</strong>
-                          <div className="napda-admin-mono">{row.stage}</div>
-                        </td>
-                        <td className="wrap">{row.output_description || '-'}</td>
-                        <td className="num">
-                          {fmtNum(row.calls)} ({fmtNum(row.cache_hits)})
-                        </td>
-                        <td className="num">{fmtNum(row.input_tokens)}</td>
-                        <td className="num">{fmtNum(row.output_tokens + row.thinking_tokens)}</td>
-                        <td>{fmtMedia(row.media_unit, row.media_qty)}</td>
-                        <td className="num">{fmtUsd(row.estimated_cost_usd, rate)}</td>
-                        <td className="num">{fmtNum(row.avg_latency_ms)} ms</td>
-                      </tr>
-                    ))
+                    summary.by_stage.map((row) => {
+                      const avgCostPerCall =
+                        row.avg_cost_per_call_usd ??
+                        (row.calls > 0 ? row.estimated_cost_usd / row.calls : 0);
+                      const avgCostPerProject =
+                        row.avg_cost_per_project_usd ??
+                        ((row.project_count ?? 0) > 0
+                          ? row.estimated_cost_usd / (row.project_count ?? 1)
+                          : row.estimated_cost_usd);
+                      return (
+                        <tr key={row.stage}>
+                          <td>
+                            <strong>{row.stage_label || row.stage}</strong>
+                            <div className="napda-admin-mono">{row.stage}</div>
+                          </td>
+                          <td className="wrap">
+                            {row.output_description || '-'}
+                            {(row.media_unit || row.input_tokens > 0 || row.output_tokens > 0) && (
+                              <div className="napda-admin-mono">
+                                {row.media_unit
+                                  ? fmtMedia(row.media_unit, row.media_qty)
+                                  : `in ${fmtNum(row.input_tokens)} / out ${fmtNum(row.output_tokens + row.thinking_tokens)}`}
+                              </div>
+                            )}
+                          </td>
+                          <td className="num">
+                            {fmtNum(row.calls)} ({fmtNum(row.cache_hits)})
+                            {(row.cached_tokens ?? 0) > 0 && (
+                              <div className="napda-admin-mono">
+                                캐시 {fmtNum(row.cached_tokens)} tok
+                              </div>
+                            )}
+                          </td>
+                          <td className="num">{fmtNum(row.project_count ?? 0)}건</td>
+                          <td className="num">{(row.avg_calls_per_project ?? 0).toFixed(2)}회</td>
+                          <td className="num">{fmtUsd(avgCostPerCall, rate)}</td>
+                          <td className="num">
+                            <strong className="napda-admin-val-strong">
+                              {fmtUsd(avgCostPerProject, rate)}
+                            </strong>
+                          </td>
+                          <td className="num">{fmtUsd(row.estimated_cost_usd, rate)}</td>
+                          <td className="num">{(row.cost_share_pct ?? 0).toFixed(1)}%</td>
+                          <td className="num">{fmtNum(row.avg_latency_ms)} ms</td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
