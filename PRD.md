@@ -126,6 +126,25 @@
 - **백엔드 회귀 & OpenAPI 패리티 테스트**: GitHub Actions Linux CI(`CI` run `46210110753`, `d2cd9cb`) 기준 **211/211 테스트 통과 (`466.16s`)**.
 - **프론트엔드 빌드 & 린트**: `npm --prefix frontend run lint` (`oxlint src`: 0 errors) 및 `npm --prefix frontend run build` (`tsc -b && vite build`: PASS).
 
+### Track A 다품목 다양성 & 엣지케이스 실서버 검증 (`E2E-P09`, 스테이징 8케이스 · 4종 풀 렌더)
+실행 스크립트: [`tests/e2e_scripts/run_live_track_a_diversity.py`](tests/e2e_scripts/run_live_track_a_diversity.py) · [E2E 대시보드 `E2E-P09`](https://muzuksazo.github.io/nepda.official/)
+
+| 케이스 ID | 제품명 (API 카테고리) | 선택 템플릿 (`a_genre_archetype`) | 0–10s 스포일러 / `V_det` | 풀 렌더 결과 (`1080×1920`, `QC_READY`) |
+| --- | --- | --- | :---: | --- |
+| `case1_domino` | 접이식 대용량 수납박스 (`living`) | `a_domino_docu_3d` (`mock_documentary`, 적중) | `0` / 1-pass | 시나리오 `$0.037113` (`19.022s`) |
+| `case2_wind_umbrella` | 카본 10살 방풍 장우산 (`living`) | `a_jet_umbrella_3d` (`mock_documentary`, 적중) | `0` / 1-pass | **`25.8s` · `-14.2 LUFS` · tail `-39.6 dB` · `$0.067139`** (`666.074s`, `cached_tokens=811`) |
+| `case3_dam_silicone` | 싱크대 배수구 방수 실리콘 매트 (`living`) | `a_dam_tape_3d` (`mock_documentary`, 적중) | `0` / 1-pass | 시나리오 `$0.041484` (`22.747s`) |
+| `case4_subway_backpack` | 초경량 출퇴근 슬림 백팩 (`living` ← `fashion` 매핑) | `a_ps2_subway_rush` (`absurd_skit`, 적중) | `0` / 1-pass | 시나리오 `$0.036279` (`89.254s`) |
+| `case5_cafe_tumbler` | 24시간 보냉 스텐 텀블러 (`living`) | `a_ps2_eoljukah_cafe` (`absurd_skit`, 적중) | `0` / 1-pass | **`27.7s` · `-14.0 LUFS` · tail `-39.5 dB` · `$0.063132`** (`464.386s`) |
+| `case6_office_labeler` | 무선 데스크 미니 라벨프린터 (`stationery` ← `tech` 매핑) | `a_office_revenge_drama` (`absurd_skit`, 적중) | `0` / 1-pass | **`27.7s` · `-14.0 LUFS` · tail `-39.4 dB` · `$0.07285`** (`462.923s`) |
+| `case7_edge_minimal` | 고양이 저자극 죽은털 제거 빗 (`living` ← `pet` 매핑, 가격 생략·특징 1개) | `a_domino_docu_3d` (`mock_documentary`) | `0` / 1-pass | **`23.233s` · `-14.0 LUFS` · tail `-40.2 dB` · `$0.066924`** (`383.42s`) |
+| `case8_edge_round2_dedup` | `case2_wind_umbrella` Round 2 "더 뽑기" | `a_dam_tape_3d` (!= `a_jet_umbrella_3d`) | `0` / 1-pass | 중복 제거 통과 (`$0.041664`, `19.724s`) |
+
+- **집계 요약**: 활성 템플릿 **6/6** 전수 히트(`unique_templates_hit_first7=6/6`) · 기대 매칭 **6/6 (100.0%)** · 스포일러 토큰 **0건 (`0/8`)** · `V_det` 1-pass **8/8 (100.0%, `revisions=0`)** · 시나리오 평균 `$0.040975` (`58.433s`) · 4종 풀 사이클 평균 **`$0.067511`** (`494.201s`) · 전체 스위트 총 원가 **`$0.426585`**.
+- **비차단 MVP 관찰 사항**:
+  1. `ProductCategory` Enum(`backend/app/project_schemas.py`: `Literal["living", "kitchen", "stationery"]`)이 `fashion`/`tech`/`pet` 요청 시 HTTP 422를 반환하여 매핑 후 검증함(최종 프로젝트 시 카테고리 확장 여지).
+  2. 스테이징 Cloud Run CPU FFmpeg 렌더 시간(`355.443s~441.519s`, 풀 사이클 평균 `494.201s`)이 길어 향후 동시 부하 증가 시 비동기 워커 분리가 권장됨.
+
 ---
 
 ## ⑥ 예외 상황 · 안정성 방어 정의
