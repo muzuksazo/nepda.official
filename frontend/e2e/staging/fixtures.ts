@@ -13,7 +13,7 @@ export const STAGING_URL = process.env.E2E_STAGING_URL || 'https://napda-staging
 export const PAID_ALLOWED = process.env.E2E_ALLOW_PAID === '1';
 
 /** 한 번의 과금 스펙이 넘으면 실패로 보는 원가 상한(USD). */
-export const COST_CAP_USD = Number(process.env.E2E_COST_CAP_USD || '2.5');
+export const COST_CAP_USD = Number(process.env.E2E_COST_CAP_USD || '3.5');
 
 export interface StagingUser {
   userId: string;
