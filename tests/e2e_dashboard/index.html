@@ -840,6 +840,17 @@
       sangyoon: '상윤님 (C안)',
     };
 
+      // 통과의 근거 종류를 배지에 드러낸다: 운영 케이스를 staging 에서 돌린 것, 화면 녹화 없이 리포트로 갈음한 것.
+      function envLabel(c) {
+        if (c.env !== 'live') return 'LOCAL';
+        return c.liveTarget === 'staging' ? 'STAGING' : 'LIVE';
+      }
+      function passLabel(c) {
+        if (c.evidence === 'staging-substitute') return 'PASS · STAGING 대체';
+        if (c.evidence === 'report') return 'PASS · 리포트';
+        return 'PASS';
+      }
+
     function el(tag, attrs = {}, children = []) {
       const node = document.createElement(tag);
       for (const [k, v] of Object.entries(attrs)) {
@@ -1143,10 +1154,10 @@
           el('div', { className: 'domain-feature-block' }, [
             el('div', { className: 'domain-feature-head' }, [
               el('div', { className: 'domain-feature-meta' }, [
-                el('span', { className: 'badge badge-pass', textContent: 'PASS' }),
+                el('span', { className: 'badge badge-pass', textContent: passLabel(c) }),
                 el('span', {
                   className: `badge ${c.env === 'live' ? 'badge-live' : 'badge-local'}`,
-                  textContent: c.env === 'live' ? 'LIVE' : 'LOCAL',
+                  textContent: envLabel(c),
                 }),
                 el('span', { className: 'badge badge-brand', textContent: OWNER_LABEL[c.owner] || c.owner }),
                 el('code', { textContent: c.id }),
@@ -1304,10 +1315,10 @@
               el('div', { className: `phone-stage${c.viewport === 'desktop' ? ' is-desktop' : ''}` }, [videoNode]),
               el('div', { className: 'card-body' }, [
                 el('div', { className: 'meta-row' }, [
-                  el('span', { className: 'badge badge-pass', textContent: 'PASS' }),
+                  el('span', { className: 'badge badge-pass', textContent: passLabel(c) }),
                   el('span', {
                     className: `badge ${c.env === 'live' ? 'badge-live' : 'badge-local'}`,
-                    textContent: c.env === 'live' ? 'LIVE' : 'LOCAL',
+                    textContent: envLabel(c),
                   }),
                   el('span', { className: 'badge badge-brand', textContent: OWNER_LABEL[c.owner] || c.owner }),
                   el('span', { className: 'badge badge-local', textContent: getDomainName(c.domain) }),
@@ -1388,13 +1399,13 @@
               el('td', {}, [
                 el('span', {
                   className: `badge ${c.env === 'live' ? 'badge-live' : 'badge-local'}`,
-                  textContent: c.env === 'live' ? 'LIVE' : 'LOCAL',
+                  textContent: envLabel(c),
                 }),
               ]),
               el('td', {}, [
                 el('span', {
                   className: `badge ${c.status === 'pass' ? 'badge-pass' : 'badge-todo'}`,
-                  textContent: c.status.toUpperCase(),
+                  textContent: c.status === 'pass' ? passLabel(c) : c.status.toUpperCase(),
                 }),
               ]),
               el('td', {}, [
