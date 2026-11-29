@@ -5,7 +5,7 @@
 | 묶음 | 대상 | 로그인 | 과금 | 언제 쓰나 |
 |---|---|---|---|---|
 | `local` (10개) | 내 PC에 자동으로 뜨는 격리 서버 | 자동 (테스트용 세션) | 없음 | 개발 중, PR 올리기 전 |
-| `staging` (6개) | `napda-staging.vercel.app` | 자동 (staging 세션) | 기본 없음, `@paid` 2개만 있음 | 실제 AI·R2·Cloud Run 확인 |
+| `staging` (7개) | `napda-staging.vercel.app` | 자동 (staging 세션) | 기본 없음, `@paid` 3개만 있음 | 실제 AI·R2·Cloud Run 확인 |
 | `live` (3개) | `napda.vercel.app` (운영) | Google 로그인 1회 저장 | 위저드 스펙만 있음 | 배포 직후 확인 |
 
 ## 1. 처음 한 번만
@@ -87,6 +87,7 @@ npm --prefix frontend run test:e2e:local -- --grep @owner-sangyoon
 | `03-paid-hook-wizard` (B안, C안) | **있음** | 실제 생성으로 1/8 → 7/8 완주 |
 | `04-ui-navigation` | 없음 | 로그인 후 홈 · 내 영상 · 탐색 · 프로필, 모바일·데스크톱, 다크모드 (`E2E-P04`) |
 | `05-completed-project-review` | 없음 | 완성 프로젝트 다시 열기 → 8/8 썸네일 4종 → 7/8 재생. `E2E_STAGING_PRODUCT_NAME` 을 줘야 실행 |
+| `06-planning-storyboard-api` | **있음** (약 0.2달러) | 시나리오 생성 → 교체 → 선택 → 콘티 생성 · 조회 · 다시 만들기 (`E2E-L09a` · `L09b`). 백엔드 주소로 직접 호출 |
 
 ### 과금 스펙 돌리기 (B안 · C안 담당자용)
 
