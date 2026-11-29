@@ -2009,6 +2009,19 @@ def build_projects_router(
         scn = project_store.get_scenario(project_id, scenario_id)
         if not scn:
             raise _api_error(status.HTTP_404_NOT_FOUND, "SCENARIO_NOT_FOUND", "시나리오를 찾을 수 없습니다.")
+        # 그림 콘티는 사용자에게 무료지만 호출마다 이미지 모델 비용이 든다. 한 시나리오의 콘티는 한 번만 그리고,
+        # 같은 요청이 다시 오면(재시도·끊긴 요청 뒤 재요청) 저장된 그림을 돌려준다. 시나리오 상한과 합쳐
+        # 프로젝트당 콘티 생성 횟수가 묶인다. 내부 테스트 계정은 다시 그릴 수 있다.
+        stored_frames = [
+            f for f in (scn.get("storyboard_frames") or []) if isinstance(f, dict) and f.get("image_url")
+        ]
+        if stored_frames and not _is_internal_user(user):
+            return StoryboardResponse(
+                project_id=project_id,
+                scenario_id=scenario_id,
+                status=proj["status"],
+                frames=[StoryboardFrame(**f) for f in stored_frames],
+            )
         frames = gen_storyboard(proj, scn, body.visual_style)
         project_store.update_scenario_storyboard(project_id, scenario_id, frames)
         updated = project_store.update_project(project_id, status="STORYBOARD_READY")

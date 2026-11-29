@@ -107,6 +107,57 @@ class TestProjectDelete(unittest.TestCase):
             burst = client.post(f"/v1/projects/{pid}/scenarios", json={"types": ["A", "B", "C"], "count": 5})
             self.assertEqual(burst.status_code, 429, burst.text)
 
+    def test_storyboard_is_drawn_once_per_scenario_and_then_reused(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            settings = Settings(
+                _env_file=None,
+                gemini_api_key="dummy-key",
+                google_client_id="client-id",
+                session_secret="test-session-secret-0123456789abcdef",
+                hook_render_mode="dry_run",
+                work_root=str(root / "work"),
+                output_dir=str(root / "outputs"),
+                db_path=str(root / "napda.db"),
+            )
+            store = ProjectStore(settings.db_path)
+            calls: list[str] = []
+
+            def counting_storyboard(project, scenario, visual_style):
+                calls.append(scenario["scenario_id"])
+                return [
+                    {"beat_order": 1, "image_url": f"https://cdn.example.com/{scenario['scenario_id']}/f1.png", "caption": "장면 1"}
+                ]
+
+            app = create_app(
+                settings,
+                project_store=store,
+                storage=LocalStorageBackend(root / "storage"),
+                google_token_verifier=fake_google_verifier,
+                scenario_generator=fake_scenario_generator,
+                storyboard_generator=counting_storyboard,
+            )
+            client = self._client_for(app, settings, store, "u-sb")
+            pid = client.post(
+                "/v1/projects",
+                json={
+                    "product": {"name": "스펀지", "category": "living", "verified_facts": ["물기 흡수"]},
+                    "selected_types": ["A"],
+                    "flow_mode": "guide_first",
+                },
+            ).json()["project_id"]
+            sid = client.post(f"/v1/projects/{pid}/scenarios", json={"types": ["A"], "count": 1}).json()["scenarios"][-1][
+                "scenario_id"
+            ]
+
+            first = client.post(f"/v1/projects/{pid}/scenarios/{sid}/storyboard", json={"visual_style": "default"})
+            self.assertEqual(first.status_code, 200, first.text)
+            again = client.post(f"/v1/projects/{pid}/scenarios/{sid}/storyboard", json={"visual_style": "default"})
+            self.assertEqual(again.status_code, 200, again.text)
+
+            self.assertEqual(calls, [sid])
+            self.assertEqual(again.json()["frames"], first.json()["frames"])
+
     def test_owner_deletes_finished_project_and_its_files(self) -> None:
         with temporary_directory() as td:
             root = Path(td)
