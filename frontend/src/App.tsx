@@ -463,11 +463,40 @@ async function waitForStoryboardFrames(
 const RENDER_POLL_FAST_MS = 5 * 60 * 1000;
 const RENDER_POLL_LIMIT_MS = 30 * 60 * 1000;
 
+/**
+ * 서버가 알려 주는 렌더 단계 → 화면의 단계 번호(0 훅 영상 뽑기 · 1 본편에 이어 붙이기).
+ * 훅 파이프라인은 UPLOADS → HOOK → HOOK:* → BODY 를, 옛 경로는 ANALYZING/PLANNING/LINTING/GENERATING → ASSEMBLING 을 보낸다.
+ */
+function renderStageIndex(stageKey: string): number | null {
+  if (stageKey === 'BODY' || stageKey === 'ASSEMBLING') return 1;
+  if (
+    stageKey === 'UPLOADS' ||
+    stageKey === 'HOOK' ||
+    stageKey.startsWith('HOOK:') ||
+    stageKey === 'GENERATING' ||
+    stageKey === 'LINTING' ||
+    stageKey === 'ANALYZING' ||
+    stageKey === 'PLANNING'
+  ) {
+    return 0;
+  }
+  return null;
+}
+
+/** 서버 작업의 시작 시각(ISO) → ms. 못 읽으면 undefined. */
+function parseStartedAt(iso: unknown): number | undefined {
+  if (typeof iso !== 'string') return undefined;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
 interface GeneratingJobState {
   status: 'queued' | 'running' | 'done' | 'failed' | 'canceled';
-  progress: number;
+  /** 서버는 진행률을 주지 않는다. 다 됐을 때(100)만 채운다. 어림값을 지어내지 않는다. */
+  progress?: number;
   stageIndex: number;
-  remainingSeconds?: number;
+  /** 만들기를 시작한 시각(ms). 화면은 남은 시간 대신 지난 시간을 보여 준다. */
+  startedAt?: number;
   failure?: { kind: 'temporary' | 'video'; detail?: string };
   refundedCredits?: number;
 }
@@ -519,6 +548,9 @@ export function App() {
   const [scenarioText, setScenarioText] = useState<string | undefined>(undefined);
   const [storyboardScenes, setStoryboardScenes] = useState<StoryboardScene[] | undefined>(undefined);
   const [storyboardLoading, setStoryboardLoading] = useState(false);
+  /** 표지를 붙인 시안·글자(프로젝트별). 같은 것을 두 번 붙이지 않으려고 기억한다. */
+  const appliedCoverKeyRef = useRef<string | null>(null);
+  const [isApplyingCover, setIsApplyingCover] = useState(false);
   /** 이번 세션에서 이미 본 시나리오 ID. 끊긴 생성 요청 뒤에 새로 붙은 시나리오를 가려내는 데 쓴다. */
   const knownScenarioIdsRef = useRef<Set<string>>(new Set());
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
@@ -914,7 +946,6 @@ export function App() {
                     status: 'done',
                     progress: 100,
                     stageIndex: 2,
-                    remainingSeconds: 0,
                   });
                   void queryClient.invalidateQueries({
                     queryKey: getListProjectsV1ProjectsGetQueryKey(),
@@ -937,16 +968,15 @@ export function App() {
               if (proj.status === 'FAILED' || jobObj?.status === 'FAILED') {
                 const refunded =
                   typeof jobObj?.refunded_credits === 'number' ? jobObj.refunded_credits : 0;
-                setGenJob({
+                setGenJob((prev) => ({
                   status: 'failed',
-                  progress: 42,
-                  stageIndex: 0,
+                  stageIndex: prev?.stageIndex ?? 0,
                   failure: {
                     kind: 'temporary',
                     detail: jobObj?.error || '영상 합성 중 오류가 발생했어요.',
                   },
                   refundedCredits: refunded > 0 ? refunded : undefined,
-                });
+                }));
                 if (refunded > 0) {
                   appendLedgerEntry({
                     kind: 'refund',
@@ -982,7 +1012,7 @@ export function App() {
                 setIsCancelingRender(false);
                 setGenJob((prev) => ({
                   status: 'canceled',
-                  progress: prev?.progress ?? 30,
+                  progress: undefined,
                   stageIndex: prev?.stageIndex ?? 0,
                   refundedCredits: refunded > 0 ? refunded : undefined,
                 }));
@@ -1003,27 +1033,14 @@ export function App() {
                 return;
               }
 
-              if (stageKey === 'ASSEMBLING') {
-                setGenJob({
+              const nextStage = renderStageIndex(stageKey);
+              if (nextStage !== null) {
+                const serverStartedAt = parseStartedAt((jobObj as { created_at?: unknown } | null)?.created_at);
+                setGenJob((prev) => ({
                   status: 'running',
-                  progress: 78,
-                  stageIndex: 1,
-                  remainingSeconds: 25,
-                });
-              } else if (stageKey === 'GENERATING' || stageKey === 'LINTING') {
-                setGenJob({
-                  status: 'running',
-                  progress: 52,
-                  stageIndex: 0,
-                  remainingSeconds: 50,
-                });
-              } else if (stageKey === 'ANALYZING' || stageKey === 'PLANNING') {
-                setGenJob({
-                  status: 'running',
-                  progress: 28,
-                  stageIndex: 0,
-                  remainingSeconds: 80,
-                });
+                  stageIndex: nextStage,
+                  startedAt: serverStartedAt ?? prev?.startedAt ?? Date.now(),
+                }));
               }
             }
           } catch {
@@ -1120,7 +1137,7 @@ export function App() {
             const deliv = await getDeliverablesV1ProjectsProjectIdDeliverablesGet(pid);
             if (deliv.status === 200 && deliv.data.video?.stream_url) {
               applyDeliverables(deliv.data);
-              setGenJob({ status: 'done', progress: 100, stageIndex: 2, remainingSeconds: 0 });
+              setGenJob({ status: 'done', progress: 100, stageIndex: 2 });
               setCreationStep(target === 'download' ? 'thumbnail' : 'review');
               return;
             }
@@ -1148,7 +1165,7 @@ export function App() {
         if (proj.status === 'RENDERING') {
           activeRenderJobIdRef.current = proj.latest_job_id ?? null;
           setIsCancelingRender(false);
-          setGenJob({ status: 'running', progress: 42, stageIndex: 0, remainingSeconds: 60 });
+          setGenJob({ status: 'running', stageIndex: 0, startedAt: Date.now() });
           setCreationStep('generating');
           pollRenderCompletion(pid, proj.product.name);
           return;
@@ -1343,7 +1360,8 @@ export function App() {
       setVideoDownloadUrl(undefined);
       setDeliverableThumb(null);
       setThumbError(null);
-      setGenJob({ status: 'queued', progress: 8, stageIndex: 0, remainingSeconds: 110 });
+      const renderStartedAt = Date.now();
+      setGenJob({ status: 'queued', stageIndex: 0, startedAt: renderStartedAt });
       setCreationStep('generating');
 
       let failedAsVideoProblem = true;
@@ -1393,7 +1411,7 @@ export function App() {
         if (abortController.signal.aborted) return;
 
         failedAsVideoProblem = false;
-        setGenJob({ status: 'running', progress: 20, stageIndex: 0, remainingSeconds: 90 });
+        setGenJob({ status: 'running', stageIndex: 0, startedAt: renderStartedAt });
 
         const renderRes = await createRenderV1ProjectsProjectIdRendersPost(
           projectId,
@@ -1454,7 +1472,6 @@ export function App() {
         const detail = err instanceof Error ? err.message : '영상 제작 요청 중 오류가 발생했어요.';
         setGenJob({
           status: 'failed',
-          progress: 15,
           stageIndex: 0,
           failure: {
             kind: failedAsVideoProblem ? 'video' : 'temporary',
@@ -1512,14 +1529,12 @@ export function App() {
         activeRenderJobIdRef.current = null;
         setGenJob((prev) => ({
           status: 'canceled',
-          progress: prev?.progress ?? 20,
           stageIndex: prev?.stageIndex ?? 0,
           refundedCredits: refunded > 0 ? refunded : undefined,
         }));
       } else {
         setGenJob((prev) => ({
           status: 'canceled',
-          progress: prev?.progress ?? 10,
           stageIndex: prev?.stageIndex ?? 0,
         }));
       }
@@ -1528,7 +1543,6 @@ export function App() {
     } catch {
       setGenJob((prev) => ({
         status: 'canceled',
-        progress: prev?.progress ?? 20,
         stageIndex: prev?.stageIndex ?? 0,
       }));
     } finally {
@@ -1538,8 +1552,9 @@ export function App() {
 
   // download=false: 글자·시안만 서버에 반영한다 (내 영상 썸네일·영상 앞 표지). PNG 는 내려받지 않는다
   const handleDownloadThumbnail = useCallback(
-    async (templateId: string | null, caption: string, download = true) => {
-      if (!projectId) return;
+    async (templateId: string | null, caption: string, download = true): Promise<string | undefined> => {
+      if (!projectId) return undefined;
+      let latestVideoUrl: string | undefined;
       const variant = normalizeFigmaVariant(templateId ?? deliverableThumb?.style);
       const formattedHeadline = formatThumbnailHeadline(
         caption.trim() || productInfo.name || '지금 확인',
@@ -1608,12 +1623,13 @@ export function App() {
           const delivRes = await getDeliverablesV1ProjectsProjectIdDeliverablesGet(projectId);
           if (delivRes.status === 200) {
             applyDeliverables(delivRes.data);
+            latestVideoUrl = delivRes.data.video?.download_url ?? delivRes.data.video?.stream_url ?? undefined;
           }
         } catch {
           // ignore deliverable refresh failure after thumbnail creation
         }
 
-        if (!download) return;
+        if (!download) return latestVideoUrl;
         const cleanBgUrl = nextCandidateUrls[0] || newImageUrl || deliverableThumb?.imageUrl;
         try {
           await exportThumbnailPng({
@@ -1639,6 +1655,7 @@ export function App() {
       } finally {
         setIsDownloadingThumb(false);
       }
+      return latestVideoUrl;
     },
     [
       applyDeliverables,
@@ -1647,6 +1664,27 @@ export function App() {
       projectId,
       queryClient,
     ],
+  );
+
+  /**
+   * 지금 고른 썸네일이 영상 맨 앞 표지로 붙어 있게 한 뒤, 그 영상의 주소를 돌려준다.
+   * 서버가 표지를 붙여 다시 인코딩하는 데 1분쯤 걸리므로 끝날 때까지 기다린다(기다리지 않으면 옛 표지 영상이 내려간다).
+   * 같은 시안·글자로 이미 붙였으면 다시 하지 않는다.
+   */
+  const ensureCoverApplied = useCallback(
+    async (templateId: string | null, caption: string, changed: boolean): Promise<string | undefined> => {
+      const key = `${projectId ?? ''}|${normalizeFigmaVariant(templateId ?? deliverableThumb?.style)}|${caption.trim()}`;
+      if (!changed && appliedCoverKeyRef.current === key) return videoDownloadUrl;
+      setIsApplyingCover(true);
+      try {
+        const url = await handleDownloadThumbnail(templateId, caption, false);
+        if (url) appliedCoverKeyRef.current = key;
+        return url ?? videoDownloadUrl;
+      } finally {
+        setIsApplyingCover(false);
+      }
+    },
+    [deliverableThumb?.style, handleDownloadThumbnail, projectId, videoDownloadUrl],
   );
 
   // 내 영상 지우기: 만드는 중인 영상은 서버가 먼저 멈추고(크레딧 환불) 지운다
@@ -2223,10 +2261,9 @@ export function App() {
       screen = (
         <GeneratingScreen
           status={genJob?.status ?? 'running'}
-          queuePosition={genJob?.status === 'queued' ? 1 : undefined}
           progress={genJob?.progress}
           stageIndex={genJob?.stageIndex ?? 0}
-          remainingSeconds={genJob?.remainingSeconds}
+          startedAt={genJob?.startedAt}
           productName={productInfo.name}
           failure={genJob?.failure}
           refundedCredits={genJob?.refundedCredits}
@@ -2303,24 +2340,25 @@ export function App() {
             void handleTogglePublish(next, caption);
           }}
           onBack={() => setCreationStep('review')}
-          onDownloadVideo={() => {
-            if (videoDownloadUrl) {
-              triggerFileDownload(videoDownloadUrl, 'napda_master.mp4');
-            }
+          isApplyingCover={isApplyingCover}
+          onDownloadVideo={(tplId, caption, changed) => {
+            void (async () => {
+              const url = await ensureCoverApplied(tplId, caption, changed);
+              if (url) triggerFileDownload(url, 'napda_master.mp4');
+            })();
           }}
           onDownloadThumbnail={(tplId, caption) => {
             void handleDownloadThumbnail(tplId, caption);
           }}
           onComplete={(tplId, caption, changed) => {
-            // 고친 글자·시안이 아직 서버에 없으면 뒤에서 반영한다. 표지를 영상에 붙이는 데 수십 초 걸려서
-            // 기다리지 않고 바로 내 영상으로 넘어간다 (끝나면 목록이 새로 고쳐진다)
-            if (changed) {
-              void handleDownloadThumbnail(tplId, caption, false);
-            }
-            setCreationStep(null);
-            setMyTab('completed');
-            setActiveTab('myVideos');
-            void projectsQuery.refetch();
+            // 표지를 붙이는 데 1분쯤 걸린다. 다 붙은 뒤에 넘어가야 내 영상에서 받는 파일이 지금 고른 표지와 같다.
+            void (async () => {
+              await ensureCoverApplied(tplId, caption, changed);
+              setCreationStep(null);
+              setMyTab('completed');
+              setActiveTab('myVideos');
+              void projectsQuery.refetch();
+            })();
           }}
         />
       );

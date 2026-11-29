@@ -547,7 +547,6 @@ function FlowPrototype({ themeMode }: { themeMode: ThemeSetting }) {
           queuePosition={1}
           progress={job?.status === 'running' ? job.progress : undefined}
           stageIndex={job && job.progress >= 85 ? 2 : job && job.progress >= 55 ? 1 : 0}
-          remainingSeconds={job ? Math.round(((100 - job.progress) / 100) * 150) : undefined}
           productName={productName}
           refundedCredits={job?.status === 'failed' ? SAMPLE_CREDITS_PER_VIDEO : undefined}
           credits={credits}

@@ -2384,6 +2384,7 @@ def build_projects_router(
                 settings=settings,
                 scenario=scn,
                 job=job,
+                prepend_cover=False,  # 사용자가 고르기 전의 기본 썸네일: 영상에는 표지를 붙이지 않는다
             )
             project_store.update_project(project_id, thumbnail=stored_thumb)
         elif (
@@ -2406,6 +2407,8 @@ def build_projects_router(
                 badge=stored_thumb.get("badge"),
                 highlight_word=stored_thumb.get("highlight_word"),
                 style=normalize_thumbnail_style(stored_thumb.get("style")),
+                # 시안 미리보기만 채우는 재생성: 사용자가 이미 표지를 붙였을 때만 다시 붙인다
+                prepend_cover=bool(stored_thumb.get("video_with_cover_key")),
             )
             project_store.update_project(project_id, thumbnail=stored_thumb)
 

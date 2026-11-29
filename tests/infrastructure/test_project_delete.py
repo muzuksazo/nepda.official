@@ -55,6 +55,27 @@ class TestProjectDelete(unittest.TestCase):
         client.cookies.set(SESSION_COOKIE_NAME, tok)
         return client
 
+    def test_deleting_a_project_does_not_reset_the_daily_render_quota(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            _app, _settings, store, _storage = self._setup(root)
+            user = AuthenticatedUser(user_id="u-quota", email="u-quota@gmail.com", name="u-quota")
+            store.upsert_user(user)
+            store.create_project(
+                project_id="prj_quota",
+                user_id="u-quota",
+                flow_mode="guide_first",
+                product={"name": "스펀지", "category": "living", "verified_facts": ["물기 흡수"]},
+                selected_types=["A"],
+            )
+            store.record_render_usage("u-quota", "prj_quota", "job_quota_1")
+            self.assertEqual(store.count_user_renders_today("u-quota"), 1)
+
+            store.delete_project_cascade("prj_quota")
+
+            self.assertIsNone(store.get_project("prj_quota"))
+            self.assertEqual(store.count_user_renders_today("u-quota"), 1)
+
     def test_owner_deletes_finished_project_and_its_files(self) -> None:
         with temporary_directory() as td:
             root = Path(td)

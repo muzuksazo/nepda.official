@@ -179,11 +179,20 @@ test('8단계 제작 위저드 예외 · 크레딧 부족 → 충전 복귀 → 
     expect(rBody.deducted_credits).toBe(12);
 
     await waitRenderReviewReady(page);
-    const vReady = await page.evaluate(() => {
-      const v = document.querySelector('video');
-      return Boolean(v && v.readyState >= 1);
-    });
-    expect(vReady).toBe(true);
+    // 영상 정보가 읽힐 때까지 기다린다. 표지를 붙이지 않은 원본은 정보가 파일 끝에 있어 한 번 더 받아 와야 한다.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const v = document.querySelector('video');
+            return v ? { ready: v.readyState, error: v.error?.code ?? null, w: v.videoWidth } : null;
+          }),
+        { timeout: 20_000 },
+      )
+      .toMatchObject({ error: null });
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('video')?.readyState ?? 0), { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(1);
 
     await page.getByRole('button', { name: '썸네일 만들기' }).click();
     await page.getByRole('heading', { name: '썸네일·내려받기' }).waitFor({ state: 'visible', timeout: 15_000 });

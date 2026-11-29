@@ -377,8 +377,11 @@ class TestMediaDeliveryAndThumbnails(unittest.TestCase):
             deliv = client.get(f"/v1/projects/{pid}/deliverables")
             self.assertEqual(deliv.status_code, 200, deliv.text)
             dj = deliv.json()
-            self.assertAlmostEqual(dj["video"]["duration_sec"], 2.4, places=2)
+            # 사용자가 썸네일을 고르기 전: 기본 썸네일 이미지는 있지만 영상에는 표지를 붙이지 않는다 (원본 길이 그대로)
+            self.assertAlmostEqual(dj["video"]["duration_sec"], 2.0, places=2)
+            self.assertIsNotNone(dj["thumbnail"]["image_url"])
             vid_bytes_1 = client.get(dj["video"]["download_url"]).content
+            self.assertEqual(vid_bytes_1, src_mp4.read_bytes())
             clean_bytes = client.get(dj["video"]["clean_download_url"]).content
             self.assertEqual(clean_bytes, clean_mp4.read_bytes())
 
@@ -654,7 +657,8 @@ class TestMediaDeliveryAndThumbnails(unittest.TestCase):
             deliv = client.get(f"/v1/projects/{pid}/deliverables")
             self.assertEqual(deliv.status_code, 200, deliv.text)
             dj = deliv.json()
-            self.assertAlmostEqual(dj["video"]["duration_sec"], 2.4, places=2)
+            # 자동 기본 썸네일은 영상에 표지를 붙이지 않는다
+            self.assertAlmostEqual(dj["video"]["duration_sec"], 2.0, places=2)
 
             cand_urls = dj["thumbnail"]["candidate_image_urls"]
             self.assertGreaterEqual(len(cand_urls), 1)
@@ -663,6 +667,15 @@ class TestMediaDeliveryAndThumbnails(unittest.TestCase):
             with Image.open(kf_path) as im:
                 r, g, b = im.convert("RGB").getpixel((540, 960))
                 self.assertGreater(g, r + 60, f"Expected clean green keyframe, got RGB=({r},{g},{b})")
+
+            # 사용자가 썸네일을 정하면(POST /thumbnail) 그때 표지가 영상 앞에 붙는다
+            picked = client.post(
+                f"/v1/projects/{pid}/thumbnail",
+                json={"headline_lines": ["표지 고름"], "style": "invert-box"},
+            )
+            self.assertEqual(picked.status_code, 200, picked.text)
+            dj = client.get(f"/v1/projects/{pid}/deliverables").json()
+            self.assertAlmostEqual(dj["video"]["duration_sec"], 2.4, places=2)
 
             final_vid = root / "master_with_cover.mp4"
             final_vid.write_bytes(client.get(dj["video"]["download_url"]).content)

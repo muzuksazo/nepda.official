@@ -400,6 +400,7 @@ def generate_project_thumbnail(
     style: str = DEFAULT_THUMBNAIL_STYLE,
     source_image_key: Optional[str] = None,
     include_style_previews: bool = True,
+    prepend_cover: bool = True,
 ) -> Dict[str, Any]:
     """Build a 1080x1920 safe-zone validated cover PNG using `ad_thumbnail_builder.py`."""
     project_id = project["project_id"]
@@ -573,7 +574,9 @@ def generate_project_thumbnail(
 
     video_with_cover_key: Optional[str] = None
     cover_intro_sec: Optional[float] = None
-    if rendered and isinstance(rendered[0], dict):
+    # prepend_cover=False: 사용자가 아직 썸네일을 고르지 않은 자동 기본 썸네일. 이미지(목록·미리보기)만 만들고
+    # 영상 앞 표지는 붙이지 않는다. 표지는 사용자가 8/8 에서 시안·글자를 정했을 때(POST /thumbnail)만 붙인다.
+    if prepend_cover and rendered and isinstance(rendered[0], dict):
         master_ref = rendered[0].get("master_key") or rendered[0].get("master_mp4")
         if master_ref:
             master_local = _resolve_local_from_ref(master_ref, work_dir / "master_src.mp4", storage)
