@@ -832,6 +832,10 @@ class TestUsageTelemetryAndAdmin(unittest.TestCase):
             self.assertAlmostEqual(st_tpl["avg_cost_per_call_usd"], 0.013333, places=6)
             self.assertAlmostEqual(st_tpl["avg_cost_per_project_usd"], 0.013333, places=6)
             self.assertAlmostEqual(st_tpl["cost_share_pct"], 7.4, places=1)
+            self.assertEqual(st_tpl["total_latency_ms"], 1200)
+            self.assertEqual(st_tpl["avg_latency_ms"], 400)
+            self.assertEqual(st_tpl["avg_latency_ms_per_project"], 400)
+            self.assertAlmostEqual(st_tpl["latency_share_pct"], 26.7, places=1)
 
             st_sb = by_stage["storyboard"]
             self.assertEqual(st_sb["project_count"], 2)
@@ -839,10 +843,21 @@ class TestUsageTelemetryAndAdmin(unittest.TestCase):
             self.assertAlmostEqual(st_sb["avg_cost_per_call_usd"], 0.0504, places=6)
             self.assertAlmostEqual(st_sb["avg_cost_per_project_usd"], 0.0504, places=6)
             self.assertAlmostEqual(st_sb["cost_share_pct"], 18.6, places=1)
+            self.assertEqual(st_sb["total_latency_ms"], 1300)
+            self.assertEqual(st_sb["avg_latency_ms"], 650)
+            self.assertEqual(st_sb["avg_latency_ms_per_project"], 650)
+            self.assertAlmostEqual(st_sb["latency_share_pct"], 28.9, places=1)
 
             st_vc = by_stage["video_clip"]
             self.assertEqual(st_vc["project_count"], 1)
             self.assertAlmostEqual(st_vc["cost_share_pct"], 74.0, places=1)
+            self.assertEqual(st_vc["total_latency_ms"], 2000)
+            self.assertEqual(st_vc["avg_latency_ms"], 2000)
+            self.assertEqual(st_vc["avg_latency_ms_per_project"], 2000)
+            self.assertAlmostEqual(st_vc["latency_share_pct"], 44.4, places=1)
+
+            total_latency_share = sum(row["latency_share_pct"] for row in data["by_stage"])
+            self.assertAlmostEqual(total_latency_share, 100.0, places=1)
 
 
 if __name__ == "__main__":

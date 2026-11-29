@@ -1321,6 +1321,7 @@ class ProjectStore:
                     COALESCE(SUM(media_qty), 0.0) AS media_qty,
                     COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd,
                     COALESCE(SUM(CASE WHEN estimated_cost_usd IS NULL AND cache_hit = 0 THEN 1 ELSE 0 END), 0) AS unpriced_calls,
+                    COALESCE(SUM(latency_ms), 0) AS total_latency_ms,
                     COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms
                 FROM api_usage_events
                 WHERE created_at >= ?
@@ -1451,6 +1452,7 @@ class ProjectStore:
             calls = int(r["calls"] or 0)
             p_cnt = int(r["project_count"] or 0)
             est = round(float(r["estimated_cost_usd"] or 0.0), 6)
+            total_lat = int(r["total_latency_ms"] or 0)
             by_stage.append(
                 {
                     "stage": r["stage"],
@@ -1468,7 +1470,9 @@ class ProjectStore:
                     "avg_cost_per_call_usd": round(est / calls, 6) if calls > 0 else 0.0,
                     "avg_cost_per_project_usd": round(est / p_cnt, 6) if p_cnt > 0 else est,
                     "unpriced_calls": int(r["unpriced_calls"] or 0),
+                    "total_latency_ms": total_lat,
                     "avg_latency_ms": int(round(float(r["avg_latency_ms"] or 0.0))),
+                    "avg_latency_ms_per_project": int(round(total_lat / p_cnt)) if p_cnt > 0 else total_lat,
                 }
             )
 

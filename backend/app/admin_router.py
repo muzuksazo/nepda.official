@@ -734,10 +734,15 @@ def build_admin_router(
             float(row.get("estimated_cost_usd") or 0.0)
             for row in (summary.get("by_stage") or [])
         )
+        total_stage_latency_ms = sum(
+            int(row.get("total_latency_ms") or 0)
+            for row in (summary.get("by_stage") or [])
+        )
         enriched_stages = []
         for row in summary.get("by_stage") or []:
             st_meta = _stage_meta(row.get("stage", ""))
             est = float(row.get("estimated_cost_usd") or 0.0)
+            total_lat = int(row.get("total_latency_ms") or 0)
             enriched_stages.append(
                 {
                     **row,
@@ -745,6 +750,9 @@ def build_admin_router(
                     "output_description": st_meta["output_description"],
                     "cost_share_pct": round(est / total_stage_cost * 100.0, 1)
                     if total_stage_cost > 0
+                    else 0.0,
+                    "latency_share_pct": round(total_lat / total_stage_latency_ms * 100.0, 1)
+                    if total_stage_latency_ms > 0
                     else 0.0,
                 }
             )

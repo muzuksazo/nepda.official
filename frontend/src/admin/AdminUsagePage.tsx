@@ -55,7 +55,10 @@ interface StageRow {
   avg_cost_per_project_usd?: number;
   cost_share_pct?: number;
   unpriced_calls: number;
+  total_latency_ms?: number;
   avg_latency_ms: number;
+  avg_latency_ms_per_project?: number;
+  latency_share_pct?: number;
 }
 
 interface CycleUnitCostRow {
@@ -1636,13 +1639,14 @@ export function AdminUsagePage({
                     <th className="num">1사이클 평균 단가</th>
                     <th className="num">누적 추정 비용</th>
                     <th className="num">비중</th>
-                    <th className="num">평균 지연</th>
+                    <th className="num">1회 호출 평균 지연</th>
+                    <th className="num">1사이클 누적 지연 평균 (비중)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {summary.by_stage.length === 0 ? (
                     <tr>
-                      <td colSpan={10}>데이터 없음</td>
+                      <td colSpan={11}>데이터 없음</td>
                     </tr>
                   ) : (
                     summary.by_stage.map((row) => {
@@ -1689,6 +1693,9 @@ export function AdminUsagePage({
                           <td className="num">{fmtUsd(row.estimated_cost_usd, rate)}</td>
                           <td className="num">{(row.cost_share_pct ?? 0).toFixed(1)}%</td>
                           <td className="num">{fmtNum(row.avg_latency_ms)} ms</td>
+                          <td className="num napda-admin-val-strong">
+                            {`${((row.avg_latency_ms_per_project ?? row.avg_latency_ms) / 1000).toFixed(1)}s (${(row.latency_share_pct ?? 0).toFixed(1)}%)`}
+                          </td>
                         </tr>
                       );
                     })
