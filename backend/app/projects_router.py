@@ -576,6 +576,7 @@ def _resolve_ab_request(
     """Resolve per-request LLM provider & model override (explicit request > AB_CLAUDE_RATIO > settings default)."""
     explicit_provider: Optional[str] = body.provider if "provider" in body.model_fields_set else None
     explicit_model: Optional[str] = (body.model or "").strip() or None
+    use_templates: Optional[bool] = body.use_templates
     if explicit_model and not explicit_provider:
         explicit_provider = "google" if explicit_model.lower().startswith("gemini") else "anthropic"
     if explicit_provider or explicit_model:
@@ -583,6 +584,7 @@ def _resolve_ab_request(
         return chosen, {
             "provider": explicit_provider,
             "model": explicit_model,
+            "use_templates": use_templates,
             "explicit": True,
             "source": "request",
         }
@@ -594,12 +596,14 @@ def _resolve_ab_request(
         return chosen, {
             "provider": chosen,
             "model": None,
+            "use_templates": use_templates,
             "explicit": True,
             "source": "ab_ratio",
         }
     return body.provider, {
         "provider": None,
         "model": None,
+        "use_templates": use_templates,
         "explicit": False,
         "source": "default",
     }

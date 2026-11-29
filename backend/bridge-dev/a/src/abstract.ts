@@ -1,4 +1,5 @@
 import { generateText, Output, type LanguageModel } from "ai";
+import { stepOptions } from "./llm.js";
 import { AbstractLawSchema, type AbstractLaw, type ProductInfo } from "./schema.js";
 
 const ABSTRACT_SYSTEM_PROMPT = `당신은 숏폼 광고 Track A(무맥락 반전) 아키텍트입니다.
@@ -27,13 +28,24 @@ export function buildAbstractPrompt(product: ProductInfo): string {
     .join("\n");
 }
 
-export async function extractAbstractLaw(product: ProductInfo, model: LanguageModel): Promise<AbstractLaw> {
+export async function extractAbstractLaw(
+  product: ProductInfo,
+  model: LanguageModel,
+  onUsage?: (usage: { inputTokens: number; outputTokens: number; ms: number }) => void,
+): Promise<AbstractLaw> {
+  const t0 = performance.now();
   const result = await generateText({
     model,
     system: ABSTRACT_SYSTEM_PROMPT,
     prompt: buildAbstractPrompt(product),
     output: Output.object({ schema: AbstractLawSchema }),
     maxOutputTokens: 4000,
+    providerOptions: stepOptions("abstract", "low"),
+  });
+  onUsage?.({
+    inputTokens: result.usage?.inputTokens ?? 0,
+    outputTokens: result.usage?.outputTokens ?? 0,
+    ms: Math.round(performance.now() - t0),
   });
   return result.output;
 }
