@@ -328,7 +328,7 @@
   {
     "id": "a_office_revenge_drama",
     "filename": "a_office_revenge_drama.mp4",
-    "title": "회의실 에이스 과장 사이다 반격 드라마 (K-오피스)",
+    "title": "이직황후 (재혼황후 CF 패러디 · 권고사직 반격)",
     "duration_sec": 15.0,
     "a_genre_archetype": "absurd_skit",
     "tags": [
@@ -354,11 +354,11 @@
       "gift",
       "business"
     ],
-    "visual_summary": "Cinematic Korean office drama parody with 3-cast Korean VO, PS2 RPG choice-box & Boss HP/Salary HUD, and burned-in subtitles: a smug executive tries to force out his ace manager ('자네 없어도 회사는 잘 돌아가니까!'), the manager picks '[2] 퇴사 수락 + 연봉 2배 이직 통보' for a '-55 HP 사이다 반격!', a white-suited rival CEO scouts him at double salary ('₩9,000만 (+100%)'), and they walk out leaving the stunned boss screaming ('MISSION PASSED! 꼰대 팀장 WASTED'). Strictly zero product or category words in this 15.0s native-audio clip; cut right after the 0.3s hold frame to reveal the real product twist.",
+    "visual_summary": "15.0s Soo-ae Remarried Empress CF parody with native Korean dramatic VO and burned-in subtitles (zero GTA/RPG HUD): 0-10s stark monochrome studio with vertical serif '이/직/황/후' title and cool actress close-up delivering '연적이라… 팀장님께는 소중한 인재겠지만 제겐 그냥 남과 마찬가지지요', shifting dramatically at 10-15s into a golden-hour mahogany boardroom as she calmly sets a white envelope down and declares '권고사직을 받아들이겠습니다. 그리고 경쟁사 이직 승인을 요구합니다'. Strictly zero product or category words in this 15.0s native-audio clip; cut right after the 0.3s freeze frame to reveal the real product twist.",
     "default_hook_captions": [
-      "자네 없어도 회사는\n**잘 돌아가니까** 떠나주게!",
-      "권고사직 수락하고\n**연봉 2배** 이직 통보합니다!",
-      "뭐?! **연봉 두 배?!**\n우리 팀 실적은 어쩌라고!!"
+      "연적이라…\n제게 연적이 아닙니다",
+      "소중한 인재겠지만…\n그냥 남과 마찬가지지요",
+      "권고사직을 받아들이겠습니다\n이직 승인을 요구합니다"
     ],
     "audio_mode": "template_native",
     "burned_captions": true

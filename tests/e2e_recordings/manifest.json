@@ -198,23 +198,23 @@
     {
       "id": "E2E-P09c",
       "domain": "creation",
-      "title": "실서버 Track A 풀 영상 · K-오피스 드라마 (사이다 반격 · 미니 라벨프린터)",
+      "title": "실서버 Track A 풀 영상 · 이직황후 (재혼황후 CF 패러디 · 권고사직 반격)",
       "owner": "me",
       "env": "live",
       "status": "pass",
-      "fr": "Track A · K-오피스 드라마",
-      "durationSec": 30.21,
-      "sizeKb": 2318,
+      "fr": "Track A · K-드라마 CF 패러디",
+      "durationSec": 29.8,
+      "sizeKb": 2172,
       "video": "./recordings/13c_live_track_a_office_drama.mp4",
       "poster": "./recordings/shots/13_live_track_a_diversity/06_case6_office_drama_endcard.webp",
       "screenshots": [
-        { "label": "Case 6 · 오피스 드라마 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/05_case6_office_drama_contact.webp" },
-        { "label": "Case 6 · 오피스 드라마 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/06_case6_office_drama_endcard.webp" }
+        { "label": "Case 6 · 이직황후 CF 패러디 컨택트 시트", "src": "./recordings/shots/13_live_track_a_diversity/05_case6_office_drama_contact.webp" },
+        { "label": "Case 6 · 이직황후 CF 패러디 엔드카드", "src": "./recordings/shots/13_live_track_a_diversity/06_case6_office_drama_endcard.webp" }
       ],
       "checks": [
-        "원본 30.202s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,318 KB) · 프로젝트 prj_4adbe81f2b87 · 템플릿 a_office_revenge_drama (absurd_skit · template_native · burned_captions=true)",
-        "원본 3인 성우 K-오피스 드라마 오디오/RPG HUD/대사 자막 보존(훅 TTS 0회 · Beat 1 narration='' · SRT 15.3s 본편부터 시작) · 브릿지('죄송해요, 사실 에이스 과장님 없어도 서류랑 케이블 정리는 폰 연결 3초면 끝나요')",
-        "실서버 QC_READY(job_4c265f433178) · 풀 사이클 원가 $0.049798 (총 5회 호출: Neon 1 · body_script 1 · body_tts 3) · 음량 -14.0 LUFS (Act 1 -13.7 LUFS · tail 2s -40.1 dB)"
+        "원본 29.8s 무편집 전편 (1080×1920 → 540×960 웹 최적화 · 2,172 KB) · 프로젝트 prj_72b60502bd7f · 템플릿 a_office_revenge_drama (이직황후 (재혼황후 CF 패러디 · 권고사직 반격) · template_native · burned_captions=true)",
+        "0–10s 흑백 세로 명조('이/직/황/후') 스튜디오 → 10–15s 골든아워 마호가니 회의실 반격 CF 패러디(RPG/GTA HUD 0건 · 훅 TTS 0회 · Beat 1 narration='' · SRT 15.3s 본편부터 시작) · 브릿지('이직 승인도 좋은데, 짐 싸기 전에 엉킨 서류랑 케이블에 3초 만에 라벨부터 붙이고 가실게요.')",
+        "실서버 QC_READY(job_5211a235e770) · V_det 1-pass(revisions=0) · 풀 사이클 원가 $0.058259 (총 5회 호출: Neon 1 · body_script 1 · body_tts 3) · 음량 -14.0 LUFS (Act 1 -13.7 LUFS · Act 2 -14.2 LUFS · tail 2s -40.3 dB)"
       ]
     },
     {
