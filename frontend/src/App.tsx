@@ -543,6 +543,8 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [productInfo, setProductInfo] = useState<Partial<ProductInfo>>({});
   const [hookType, setHookType] = useState<HookType>('A');
+  // 예상 생성 시간: 서버가 최근 실측으로 알려 준다. 표본이 부족하면 서버가 기본 문구를 돌려준다
+  const [renderEstimate, setRenderEstimate] = useState<{ label: string; maxSec?: number } | null>(null);
   const [skippedDrafts, setSkippedDrafts] = useState(false);
   const [scenarioId, setScenarioId] = useState<string | null>(null);
   const [scenarioText, setScenarioText] = useState<string | undefined>(undefined);
@@ -579,6 +581,28 @@ export function App() {
   useEffect(() => {
     creationStepRef.current = creationStep;
   }, [creationStep]);
+
+  // 영상 올리기·만드는 중 화면에 들어설 때 고른 유형의 예상 시간을 받아 온다. 실패하면 화면의 기본 문구를 그대로 쓴다
+  useEffect(() => {
+    if (creationStep !== 'upload' && creationStep !== 'generating') return;
+    let stale = false;
+    void customFetch<{
+      status: number;
+      data: { label?: string; source?: string; p90_sec?: number | null };
+    }>(`/v1/render-time-estimate?hook_type=${hookType}`, { method: 'GET' })
+      .then((res) => {
+        if (stale || res.status !== 200 || !res.data?.label) return;
+        const p90 = res.data.p90_sec;
+        setRenderEstimate({
+          label: res.data.label,
+          maxSec: res.data.source !== 'default' && typeof p90 === 'number' && p90 > 0 ? Math.ceil(p90) : undefined,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [creationStep, hookType]);
 
   useEffect(() => {
     return () => {
@@ -2251,6 +2275,7 @@ export function App() {
       screen = (
         <UploadVideoScreen
           hookType={hookType}
+          estimateTotal={renderEstimate?.label}
           initialFiles={uploadFiles}
           cost={creditsPerVideo}
           credits={wallet?.credits}
@@ -2272,6 +2297,8 @@ export function App() {
           status={genJob?.status ?? 'running'}
           progress={genJob?.progress}
           stageIndex={genJob?.stageIndex ?? 0}
+          typicalLabel={renderEstimate?.label}
+          typicalMaxSec={renderEstimate?.maxSec}
           startedAt={genJob?.startedAt}
           productName={productInfo.name}
           failure={genJob?.failure}
