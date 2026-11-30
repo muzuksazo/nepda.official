@@ -22,8 +22,7 @@ test(
       await page.getByRole('button', { name: '영상 만들기' }).first().click();
       await page.getByRole('heading', { name: '제품 정보' }).waitFor({ state: 'visible' });
       await page.getByLabel('제품 이름').fill(PRODUCT);
-      await page.getByLabel('한 줄 소개').fill('3초 만에 물기 순삭, 자취방 필수템');
-      await page.getByRole('radio', { name: '자취' }).click();
+      await page.getByRole('textbox', { name: '한 줄 소개' }).fill('3초 만에 물기 순삭, 자취방 필수템');
       await shot('01_product');
       await page.getByRole('button', { name: '다음' }).click();
     });
@@ -62,7 +61,7 @@ test(
         { timeout: 420_000 },
       );
       await page.getByRole('button', { name: '그림으로 보기' }).click();
-      await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible' });
+      await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible' });
       await shot('05_storyboard_loading');
       const sbStatus = (await sb).status();
       test.info().annotations.push({ type: 'storyboard_first_status', description: String(sbStatus) });
@@ -70,7 +69,7 @@ test(
         // 콘티 생성이 프록시 제한(약 120초)을 넘으면 화면에 HTTP 502 가 뜬다. 서버는 계속 만들고 있으므로
         // 사용자가 누르는 "다시 시도하기" 로 이어 간다. 이 경로를 탔다는 사실은 위 annotation 에 남는다.
         expect([502, 504]).toContain(sbStatus);
-        await expect(page.getByText('그림 콘티를 불러오지 못했어요')).toBeVisible();
+        await expect(page.getByText('시안을 불러오지 못했어요')).toBeVisible();
         await shot('05b_storyboard_proxy_error');
         const retry = page.waitForResponse(
           (r) => r.url().includes('/storyboard') && r.request().method() === 'POST',
@@ -109,7 +108,7 @@ test(
       expect((await card.locator('p').first().innerText()).trim().length).toBeGreaterThan(40);
       await shot('08_scenario_after_back');
       await page.getByRole('button', { name: '그림으로 보기' }).click();
-      await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible' });
+      await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible' });
       await page.waitForFunction(
         () => {
           const imgs = [...document.querySelectorAll('ol img')] as HTMLImageElement[];

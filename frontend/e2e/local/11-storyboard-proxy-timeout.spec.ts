@@ -33,8 +33,7 @@ test(
       await page.getByRole('button', { name: '영상 만들기' }).first().click();
       await page.getByRole('heading', { name: '제품 정보' }).waitFor({ state: 'visible' });
       await page.getByLabel('제품 이름').fill('초흡수 PVA 물걸레 스펀지');
-      await page.getByLabel('한 줄 소개').fill('3초 만에 물기 순삭, 자취방 필수템');
-      await page.getByRole('radio', { name: '자취' }).click();
+      await page.getByRole('textbox', { name: '한 줄 소개' }).fill('3초 만에 물기 순삭, 자취방 필수템');
       await page.getByRole('button', { name: '다음' }).click();
       await page.getByRole('heading', { name: '유형 선택' }).waitFor({ state: 'visible' });
       await page.getByRole('button', { name: '시나리오 글 보기' }).click();
@@ -51,10 +50,10 @@ test(
 
     await test.step('4/8 그림 콘티: 502 를 받아도 오류 안내가 뜨지 않음', async () => {
       await page.getByRole('button', { name: '그림으로 보기' }).click();
-      await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible' });
+      await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible' });
       await expect.poll(() => storyboardPosts, { timeout: 30_000 }).toBe(1);
-      await expect(page.getByText('그림을 그리고 있어요')).toBeVisible();
-      await expect(page.getByText('그림 콘티를 불러오지 못했어요')).toHaveCount(0);
+      await expect(page.getByText('시안을 그리고 있어요')).toBeVisible();
+      await expect(page.getByText('시안을 불러오지 못했어요')).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath('01_waiting_after_502.png') });
     });
 
@@ -68,7 +67,7 @@ test(
       );
       const count = await page.locator('ol img').count();
       await expect(page.getByText(`${count}컷이면 끝나요`)).toBeVisible();
-      await expect(page.getByText('그림 콘티를 불러오지 못했어요')).toHaveCount(0);
+      await expect(page.getByText('시안을 불러오지 못했어요')).toHaveCount(0);
       expect(storyboardPosts).toBe(1);
       test.info().annotations.push({ type: 'storyboard', description: `${count}장, 생성 요청 ${storyboardPosts}회` });
       await page.screenshot({ path: test.info().outputPath('02_recovered.png') });

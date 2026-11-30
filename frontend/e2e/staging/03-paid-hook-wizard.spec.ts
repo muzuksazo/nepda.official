@@ -37,8 +37,7 @@ for (const { hookType, caseId, owner } of CASES) {
         await page.getByRole('button', { name: '영상 만들기' }).first().click();
         await page.getByRole('heading', { name: '제품 정보' }).waitFor({ state: 'visible' });
         await page.getByLabel('제품 이름').fill(process.env.E2E_PRODUCT_NAME || '초흡수 PVA 물걸레 스펀지');
-        await page.getByLabel('한 줄 소개').fill('3초 만에 물기 순삭, 자취방 필수템');
-        await page.getByRole('radio', { name: '자취' }).click();
+        await page.getByRole('textbox', { name: '한 줄 소개' }).fill('3초 만에 물기 순삭, 자취방 필수템');
         await page.getByRole('button', { name: '다음' }).click();
       });
 
@@ -70,7 +69,7 @@ for (const { hookType, caseId, owner } of CASES) {
       });
 
       await test.step('4/8 그림 콘티 이미지 로드 → 촬영 가이드', async () => {
-        await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible' });
+        await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible' });
         await page.waitForFunction(
           () => {
             const imgs = [...document.querySelectorAll('ol img')] as HTMLImageElement[];

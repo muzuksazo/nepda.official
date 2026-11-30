@@ -241,6 +241,48 @@
   color: var(--text-3);
 }
 
+.n-field__label-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 보이는 물음표는 18px, 누르는 영역은 44px (라벨 줄 높이를 늘리지 않게 위아래 여백을 음수로 맞춘다) */
+.n-field__help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -13px -13px -13px -10px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.n-field__help-btn[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.n-field__help {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-weak);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+
+.n-field__help p + p {
+  margin-top: 6px;
+}
+
+.n-field__help[hidden] {
+  display: none;
+}
+
 .n-field__desc {
   margin-top: -4px;
   font-size: 13px;

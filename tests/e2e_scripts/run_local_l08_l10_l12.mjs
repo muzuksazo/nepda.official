@@ -924,8 +924,7 @@ print(json.dumps({"ack": ack, "credits": wallet["credits"]}))
       await page.getByRole('button', { name: '영상 만들기' }).first().click();
       await page.getByRole('heading', { name: '제품 정보' }).waitFor({ state: 'visible' });
       await page.getByLabel('제품 이름').fill(name);
-      await page.getByLabel('한 줄 소개').fill(intro);
-      await page.getByRole('radio', { name: '자취' }).click();
+      await page.getByRole('textbox', { name: '한 줄 소개' }).fill(intro);
       await dwell(1200);
       if (capture) await capture('product');
       await page.getByRole('button', { name: '다음' }).click();
@@ -941,7 +940,7 @@ print(json.dumps({"ack": ack, "credits": wallet["credits"]}))
       const sbP = page.waitForResponse((r) => r.url().includes('/storyboard') && r.request().method() === 'POST', { timeout: 40000 });
       await page.getByRole('button', { name: '그림으로 보기' }).click();
       assert((await sbP).status() === 200, 'storyboard expected 200');
-      await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible', timeout: 10000 });
       await page.waitForFunction(() => { const i = [...document.querySelectorAll('ol img')]; return i.length === 4 && i.every((x) => x.complete && x.naturalWidth > 0); }, { timeout: 20000 });
       await dwell(1400);
       if (capture) await capture('storyboard');
@@ -988,8 +987,7 @@ print(json.dumps({"ack": ack, "credits": wallet["credits"]}))
       await dwell(1200);
       await captureShot('01_empty_guard', '1/8 빈 입력 · 다음 잠김');
       await page.getByLabel('제품 이름').fill('초흡수 PVA 물걸레 스펀지');
-      await page.getByLabel('한 줄 소개').fill('물기를 순식간에 빨아들이는 3초 흡수력');
-      await page.getByRole('radio', { name: '자취' }).click();
+      await page.getByRole('textbox', { name: '한 줄 소개' }).fill('물기를 순식간에 빨아들이는 3초 흡수력');
       assert(await nextBtn.isEnabled(), 'L08: 다음 should enable after required input');
       await nextBtn.click();
       await page.getByRole('heading', { name: '유형 선택' }).waitFor({ state: 'visible' });
@@ -1011,7 +1009,7 @@ print(json.dumps({"ack": ack, "credits": wallet["credits"]}))
       const sbP = page.waitForResponse((r) => r.url().includes('/storyboard') && r.request().method() === 'POST', { timeout: 40000 });
       await page.getByRole('button', { name: '그림으로 보기' }).click();
       assert((await sbP).status() === 200, 'storyboard expected 200');
-      await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible', timeout: 10000 });
       await dwell(1200);
       await page.getByRole('button', { name: '촬영 가이드 받기' }).click();
       await page.getByRole('heading', { name: '촬영 가이드' }).waitFor({ state: 'visible' });
