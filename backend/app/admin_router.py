@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .auth import SESSION_COOKIE_NAME, AuthenticatedUser, AuthenticationError, verify_session_token
+from .card_thumbnails import make_card_thumbnail
 from .config import Settings
 from .genai_provider import parse_vertex_profiles
 from .media_delivery import resolve_media_url
@@ -1237,6 +1238,9 @@ def build_admin_router(
             selected_scenario_id=scenario_id,
             thumbnail={"object_key": body.thumbnail_key, "video_with_cover_key": body.video_key},
         )
+        card_key = make_card_thumbnail(storage, body.thumbnail_key)
+        if card_key:
+            project_store.set_thumbnail_card_key(project_id, card_key)
         project_store.set_project_public(project_id, True, caption=(body.caption or "").strip() or None)
         logger.info("Featured community video %s added by %s", project_id, admin["actor"])
         return {"project_id": project_id, "is_public": True, "creator_name": FEATURED_CREATOR_NAME}

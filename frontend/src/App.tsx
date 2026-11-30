@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { usePreloadedImages } from './ui/usePreloadedImages';
 import { AdminUsagePage } from './admin/AdminUsagePage';
 import { useBrowserBack } from './app/useBrowserBack';
 import { readScenarioAbOverride } from './api/abConfig';
@@ -691,7 +692,9 @@ export function App() {
       }>('/v1/community/videos?limit=50');
       return res.data.items;
     },
-    retry: false,
+    // 서버가 잠들어 있으면 깨는 동안(약 20초) 429가 난다. 간격을 늘려 가며 다시 묻는다
+    retry: 4,
+    retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 10000),
   });
 
   const communityQuery = useQuery({
@@ -755,7 +758,7 @@ export function App() {
     [communityQuery.data, likedVideoIds],
   );
 
-  const loginShowcase = useMemo<readonly string[]>(() => {
+  const liveShowcase = useMemo<readonly string[]>(() => {
     const liveThumbs = homeFeedVideos
       .map((v) => v.thumbnailUrl)
       .filter((u): u is string => Boolean(u))
@@ -766,6 +769,8 @@ export function App() {
       ...LOGIN_FALLBACK_SHOWCASE.slice(0, 3 - liveThumbs.length),
     ];
   }, [homeFeedVideos]);
+  // 실제 표지 세 장이 다 받아진 뒤에 한 번에 바꾼다(그 전엔 앱에 든 샘플)
+  const loginShowcase = usePreloadedImages(liveShowcase, LOGIN_FALLBACK_SHOWCASE);
 
   const shareHandlers = useMemo<ShareHandlers>(() => buildShareHandlers(), []);
 

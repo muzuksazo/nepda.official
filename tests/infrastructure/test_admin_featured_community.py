@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import sys
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "backend"
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
+from app.auth import AuthenticatedUser  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.project_store import ProjectStore  # noqa: E402
 from app.server import create_app  # noqa: E402
@@ -26,6 +31,12 @@ from tests.support.projects_api import (  # noqa: E402
 from tests.support.tempdirs import temporary_directory  # noqa: E402
 
 BEARER = {"Authorization": "Bearer adm-secret"}
+
+
+def _key_of(url: str) -> str:
+    """로컬 저장소의 /v1/media/<base64 payload>.<sig> 주소에서 객체 키를 꺼낸다."""
+    payload = url.rsplit("/", 1)[-1].split(".", 1)[0]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["k"]
 
 
 class TestAdminFeaturedCommunity(unittest.TestCase):
@@ -72,7 +83,7 @@ class TestAdminFeaturedCommunity(unittest.TestCase):
             client, store, storage_root = self._client(root)
             (storage_root / "featured/v1").mkdir(parents=True)
             (storage_root / "featured/v1/master_with_cover.mp4").write_bytes(b"mp4")
-            (storage_root / "featured/v1/cover.png").write_bytes(b"png")
+            Image.new("RGB", (1080, 1920), (200, 30, 80)).save(storage_root / "featured/v1/cover.png")
 
             res = client.post("/v1/admin/community/featured", json=self._body(), headers=BEARER)
             self.assertEqual(res.status_code, 201, res.text)
@@ -87,7 +98,9 @@ class TestAdminFeaturedCommunity(unittest.TestCase):
             self.assertEqual(item["title"], "만년필 펜촉의 가느다란 홈")
             self.assertEqual(item["caption"], "물기를 싹 잡는 틈새 스펀지 블록")
             self.assertTrue(item["video_url"])
-            self.assertTrue(item["thumbnail_url"])
+            self.assertEqual(_key_of(item["thumbnail_url"]), "featured/v1/cover_card.webp")
+            with Image.open(storage_root / "featured/v1/cover_card.webp") as card:
+                self.assertEqual(card.size, (720, 1280))
 
             expires = datetime.fromisoformat(store.get_project(pid)["expires_at"])
             self.assertGreater(expires, datetime.now(timezone.utc) + timedelta(days=365))
@@ -104,6 +117,34 @@ class TestAdminFeaturedCommunity(unittest.TestCase):
             client, _, _ = self._client(Path(tmp))
             res = client.post("/v1/admin/community/featured", json=self._body())
             self.assertIn(res.status_code, (401, 403))
+
+    def test_existing_public_project_gets_card_thumbnail_lazily(self) -> None:
+        with temporary_directory() as tmp:
+            root = Path(tmp)
+            client, store, storage_root = self._client(root)
+            (storage_root / "old").mkdir(parents=True)
+            Image.new("RGB", (1080, 1920), (10, 120, 200)).save(storage_root / "old/cover.png")
+            (storage_root / "old/master.mp4").write_bytes(b"mp4")
+            store.upsert_user(AuthenticatedUser(user_id="u1", email="u1@x.io", name="사장", picture=None))
+            store.create_project("prj_old", "u1", product={"name": "컵"}, selected_types=["A"], flow_mode="x")
+            store.update_project(
+                "prj_old",
+                status="DELIVERABLE_READY",
+                thumbnail={"object_key": "old/cover.png", "video_with_cover_key": "old/master.mp4"},
+            )
+            store.set_project_public("prj_old", True)
+            before = store.get_project("prj_old")["updated_at"]
+
+            first = client.get("/v1/community/videos").json()["items"][0]
+            self.assertEqual(_key_of(first["thumbnail_url"]), "old/cover.png")  # 아직 없으면 원본
+
+            for _ in range(50):
+                if (store.get_project("prj_old")["thumbnail"] or {}).get("card_key"):
+                    break
+                time.sleep(0.05)
+            second = client.get("/v1/community/videos").json()["items"][0]
+            self.assertEqual(_key_of(second["thumbnail_url"]), "old/cover_card.webp")
+            self.assertEqual(store.get_project("prj_old")["updated_at"], before)  # 피드 순서 유지
 
 
 if __name__ == "__main__":
