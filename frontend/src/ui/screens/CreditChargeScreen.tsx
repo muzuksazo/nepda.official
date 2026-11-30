@@ -122,7 +122,7 @@ export function CreditChargeScreen({
       {/* 결제 전에 알아야 할 것: 짧게 한 덩어리로 */}
       <Stack gap={8}>
         <ul className="n-policy">
-          <li>크레딧은 영상을 만들 때만 써요. 글·콘티·가이드는 무료예요.</li>
+          <li>크레딧은 영상을 만들 때만 써요. 글·시안·가이드는 무료예요.</li>
           <li>영상 만들기에 실패하면 쓴 크레딧은 돌려드려요.</li>
         </ul>
         <div className="n-row" style={{ gap: 8, flexWrap: 'wrap' }}>
