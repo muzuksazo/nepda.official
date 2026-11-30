@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AdminUsagePage } from './admin/AdminUsagePage';
+import { useBrowserBack } from './app/useBrowserBack';
 import { readScenarioAbOverride } from './api/abConfig';
 import { customFetch, NapdaApiError } from './api/mutator';
 import {
@@ -543,6 +544,10 @@ export function App() {
 
   // 8-step creation flow state
   const [creationStep, setCreationStep] = useState<CreationStep | null>(null);
+  // 제품 정보를 저장하지 못했을 때 그 화면에 보여 줄 문구
+  const [productError, setProductError] = useState<string | null>(null);
+  // 브라우저·휴대폰 뒤로가기를 앱 안의 "이전"으로 잇는다 (관리자 화면은 자체 주소 기록을 쓴다)
+  useBrowserBack(typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin'));
   const creationStepRef = useRef<CreationStep | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [productInfo, setProductInfo] = useState<Partial<ProductInfo>>({});
@@ -1230,25 +1235,33 @@ export function App() {
   const handleProductNext = useCallback(
     async (info: ProductInfo) => {
       setProductInfo(info);
+      setProductError(null);
       if (projectId) {
         setCreationStep('hook');
         return;
       }
-      const res = await createProjectV1ProjectsPost({
-        product: {
-          name: info.name.trim(),
-          // 화면에서 카테고리를 묻지 않는다. API가 값을 요구해 기본값(생활)을 보낸다.
-          category: ProductInputCategory.living,
-          verified_facts: parseFactsFromIntro(info.name, info.intro),
-        },
-        selected_types: [hookType],
-        flow_mode: CreateProjectRequestFlowMode.guide_first,
-      });
-      if (res.status === 201) {
-        setProjectId(res.data.project_id);
-        setCreationStep('hook');
-        void queryClient.invalidateQueries({ queryKey: getListProjectsV1ProjectsGetQueryKey() });
+      try {
+        const res = await createProjectV1ProjectsPost({
+          product: {
+            name: info.name.trim(),
+            // 화면에서 카테고리를 묻지 않는다. API가 값을 요구해 기본값(생활)을 보낸다.
+            category: ProductInputCategory.living,
+            verified_facts: parseFactsFromIntro(info.name, info.intro),
+          },
+          selected_types: [hookType],
+          flow_mode: CreateProjectRequestFlowMode.guide_first,
+        });
+        if (res.status === 201) {
+          setProjectId(res.data.project_id);
+          setCreationStep('hook');
+          void queryClient.invalidateQueries({ queryKey: getListProjectsV1ProjectsGetQueryKey() });
+          return;
+        }
+      } catch {
+        // 아래에서 같은 문구로 알린다
       }
+      // 저장이 안 됐는데 화면이 그대로 멈춰 있으면 버튼이 고장 난 것처럼 보인다
+      setProductError('제품 정보를 저장하지 못했어요. 잠시 후 다시 눌러 주세요.');
     },
     [hookType, projectId, queryClient],
   );
@@ -2223,7 +2236,11 @@ export function App() {
         <ProductInfoScreen
           initialValue={productInfo}
           showPhotoUpload={false}
-          onBack={() => setCreationStep(null)}
+          errorMessage={productError ?? undefined}
+          onBack={() => {
+            setProductError(null);
+            setCreationStep(null);
+          }}
           onNext={(val) => {
             void handleProductNext(val);
           }}
