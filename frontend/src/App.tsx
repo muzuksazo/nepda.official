@@ -423,6 +423,8 @@ export function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [creditLedger, setCreditLedger] = useState<CreditEntry[]>([]);
   const [publicProjectIds, setPublicProjectIds] = useState<Record<string, boolean>>({});
+  // 이번에 막 렌더가 끝난 프로젝트. 썸네일 화면에 처음 오면 탐색에 자동으로 올린다(한 번만)
+  const freshRenderIdsRef = useRef<Set<string>>(new Set());
   const [publishedCaption, setPublishedCaption] = useState<string>('');
 
   // 8-step creation flow state
@@ -819,6 +821,7 @@ export function App() {
                 if (cancelled) return;
                 if (delivRes.status === 200 && delivRes.data.video?.stream_url) {
                   applyDeliverables(delivRes.data);
+                  freshRenderIdsRef.current.add(pid);
                   setGenJob({
                     status: 'done',
                     progress: 100,
@@ -2131,7 +2134,15 @@ export function App() {
             renderPollCancelRef.current?.();
             setCreationStep('upload');
           }}
-          onMakeThumbnail={() => setCreationStep('thumbnail')}
+          onMakeThumbnail={() => {
+            setCreationStep('thumbnail');
+            // 탐색 올리기는 기본으로 켜져 있다: 막 만든 영상이 썸네일 화면에 처음 갈 때 바로 공개한다.
+            // 프로젝트마다 한 번만 한다. 사용자가 끄면 그대로 두고, 예전 영상을 다시 받으러 올 때는 건드리지 않는다.
+            if (projectId && freshRenderIdsRef.current.has(projectId)) {
+              freshRenderIdsRef.current.delete(projectId);
+              if (!publicProjectIds[projectId]) void handleTogglePublish(true, publishedCaption || undefined);
+            }
+          }}
         />
       );
     } else if (creationStep === 'thumbnail') {
@@ -2158,7 +2169,7 @@ export function App() {
           isDownloadingThumbnail={isDownloadingThumb}
           thumbnailError={thumbError}
           initialIsPublic={currentPublic}
-          needsPublishConsent={!currentPublic}
+          needsPublishConsent={false}
           onPublicChange={(next, caption) => {
             void handleTogglePublish(next, caption);
           }}

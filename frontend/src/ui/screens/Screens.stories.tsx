@@ -766,12 +766,7 @@ export const ThumbnailDownloadNoPreview: Story = {
   ),
 };
 
-export const ThumbnailDownloadPublishConfirm: Story = {
-  name: '안1-9 썸네일·내려받기 · 탐색 올리기 동의',
-  render: () => <ThumbnailDownloadScreen {...thumbnailArgs} initialIsConfirmingPublish />,
-};
-
-export const ThumbnailDownloadPublic: Story = {
-  name: '안1-9 썸네일·내려받기 · 탐색 공개 중',
-  render: () => <ThumbnailDownloadScreen {...thumbnailArgs} initialIsPublic />,
+export const ThumbnailDownloadPrivate: Story = {
+  name: '안1-9 썸네일·내려받기 · 탐색에서 내림',
+  render: () => <ThumbnailDownloadScreen {...thumbnailArgs} initialIsPublic={false} />,
 };

@@ -101,11 +101,11 @@ export interface ThumbnailDownloadScreenProps {
   thumbnailError?: string | null;
   /** AI 생성물 표기 안내 문구 (deliverables.ai_disclosure.instagram_guide) */
   aiDisclosure?: string;
-  /** 이 영상이 이미 커뮤니티에 올라가 있는지 */
+  /** 이 영상이 커뮤니티(탐색)에 올라가 있는지. 기본은 켜짐 — 막 만든 영상은 앱이 자동으로 올린다 */
   initialIsPublic?: boolean;
   /** 커뮤니티에 올리거나(true) 내릴 때(false) */
   onPublicChange?: (isPublic: boolean, caption?: string) => void;
-  /** 올리기 전에 동의를 한 번 받는다. 이미 동의한 사용자는 false로 넘겨 바로 올린다 */
+  /** true면 켤 때 "탐색에 올릴까요?" 동의를 한 번 받는다. 기본은 false(탐색 올리기가 기본으로 켜져 있어 묻지 않는다) */
   needsPublishConsent?: boolean;
   /** 처음부터 올리기 동의 시트를 열어 둔다 (스토리·테스트용) */
   initialIsConfirmingPublish?: boolean;
@@ -129,9 +129,9 @@ export function ThumbnailDownloadScreen({
   isDownloadingThumbnail = false,
   thumbnailError = null,
   aiDisclosure,
-  initialIsPublic = false,
+  initialIsPublic = true,
   onPublicChange,
-  needsPublishConsent = true,
+  needsPublishConsent = false,
   initialIsConfirmingPublish = false,
 }: ThumbnailDownloadScreenProps) {
   const effectiveTemplates = useFigmaTemplates ? FIGMA_THUMBNAIL_TEMPLATES : templates;
@@ -259,7 +259,7 @@ export function ThumbnailDownloadScreen({
           </div>
         ) : null}
 
-        {/* 기본은 비공개. 켜면 탐색 탭에서 누구나 볼 수 있다 */}
+        {/* 기본은 켜짐(탐색에 공개). 끄면 바로 내려간다 */}
         <Card>
           <Switch
             label="탐색에도 올리기"

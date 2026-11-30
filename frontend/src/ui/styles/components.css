@@ -995,6 +995,8 @@ textarea.n-input {
 /* ---------- 썸네일 시안 고르기 (캐러셀) ----------
    템플릿은 팀이 만든 9:16 이미지다. 다음 시안이 오른쪽에 살짝 보여 넘길 수 있다는 걸 알려 준다. */
 .n-thumb-picker {
+  /* 안쪽 체크 원의 z-index가 바깥(위에 붙는 머리 영역)으로 새지 않게 */
+  isolation: isolate;
   min-width: 0;
 }
 
@@ -1095,7 +1097,7 @@ textarea.n-input {
   position: absolute;
   top: 8px;
   right: 8px;
-  z-index: 10;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
