@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
-import { Check, Clock, Info, Upload, X } from '../icons';
+import { Check, Clock, Help, Info, Upload, X } from '../icons';
 
 /* ---------- 레이아웃 ---------- */
 
@@ -91,6 +91,8 @@ export interface TextFieldProps {
   /** 오른쪽 아래에 "5/12" 글자 수 (maxLength가 있을 때) */
   hasCounter?: boolean;
   autoComplete?: string;
+  /** 라벨 옆 물음표를 누르면 라벨 아래에 펼쳐지는 자세한 설명. 다시 누르면 접힌다 */
+  help?: ReactNode;
 }
 
 /** 라벨은 항상 입력 위에 보인다(placeholder로 라벨을 대신하지 않는다) */
@@ -110,8 +112,11 @@ export function TextField({
   messageTone = 'neutral',
   hasCounter,
   autoComplete,
+  help,
 }: TextFieldProps) {
   const id = useId();
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const helpId = `${id}-help`;
   const descId = description ? `${id}-desc` : undefined;
   const messageId = `${id}-msg`;
   const isError = messageTone === 'error' && Boolean(message);
@@ -125,15 +130,42 @@ export function TextField({
     maxLength,
     autoComplete,
     'aria-invalid': isError || undefined,
-    'aria-describedby': [descId, showFoot ? messageId : undefined].filter(Boolean).join(' ') || undefined,
+    'aria-describedby':
+      [descId, help && isHelpOpen ? helpId : undefined, showFoot ? messageId : undefined].filter(Boolean).join(' ') ||
+      undefined,
   };
+  const labelEl = (
+    <label className="n-field__label" htmlFor={id}>
+      {label}
+      {isRequired ? <span className="n-field__hint">필수</span> : null}
+      {isOptional ? <span className="n-field__hint">선택</span> : null}
+    </label>
+  );
   return (
     <div className="n-field">
-      <label className="n-field__label" htmlFor={id}>
-        {label}
-        {isRequired ? <span className="n-field__hint">필수</span> : null}
-        {isOptional ? <span className="n-field__hint">선택</span> : null}
-      </label>
+      {help ? (
+        <div className="n-field__label-row">
+          {labelEl}
+          {/* 버튼은 라벨 밖에 둔다: 라벨 안에 넣으면 누를 때 입력칸으로 초점이 옮겨 간다 */}
+          <button
+            type="button"
+            className="n-field__help-btn"
+            aria-label={`${label} 설명 ${isHelpOpen ? '접기' : '보기'}`}
+            aria-expanded={isHelpOpen}
+            aria-controls={helpId}
+            onClick={() => setIsHelpOpen((open) => !open)}
+          >
+            <Help size={18} aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        labelEl
+      )}
+      {help ? (
+        <div className="n-field__help" id={helpId} hidden={!isHelpOpen}>
+          {help}
+        </div>
+      ) : null}
       {description ? (
         <p className="n-field__desc" id={descId}>
           {description}

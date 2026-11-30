@@ -283,8 +283,7 @@ export async function completeLocalWizardToUpload(
   await page.getByRole('button', { name: '영상 만들기' }).first().click();
   await page.getByRole('heading', { name: '제품 정보' }).waitFor({ state: 'visible' });
   await page.getByLabel('제품 이름').fill(opts.productName);
-  await page.getByLabel('한 줄 소개').fill(opts.intro);
-  await page.getByRole('radio', { name: '자취' }).click();
+  await page.getByRole('textbox', { name: '한 줄 소개' }).fill(opts.intro);
   await page.getByRole('button', { name: '다음' }).click();
 
   await page.getByRole('heading', { name: '유형 선택' }).waitFor({ state: 'visible' });
@@ -308,7 +307,7 @@ export async function completeLocalWizardToUpload(
   await page.getByRole('button', { name: '그림으로 보기' }).click();
   expect((await sbPromise).status()).toBe(200);
 
-  await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible' });
   await page.waitForFunction(
     () => {
       const imgs = [...document.querySelectorAll('ol img')] as HTMLImageElement[];

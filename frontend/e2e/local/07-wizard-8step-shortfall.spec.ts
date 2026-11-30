@@ -28,8 +28,19 @@ test('8단계 제작 위저드 예외 · 크레딧 부족 → 충전 복귀 → 
     await expect(nextBtn).toBeDisabled();
 
     await page.getByLabel('제품 이름').fill('초흡수 PVA 물걸레 스펀지');
-    await page.getByLabel('한 줄 소개').fill('물기를 순식간에 빨아들이는 3초 흡수력');
-    await page.getByRole('radio', { name: '자취' }).click();
+    // 한 줄 소개는 광고 문구의 유일한 근거(소구 포인트)라 비워 두면 다음으로 갈 수 없다
+    await expect(nextBtn).toBeDisabled();
+    // 물음표를 누르면 설명이 펼쳐지고, 다시 누르면 접힌다
+    const helpBtn = page.getByRole('button', { name: '한 줄 소개 설명 보기' });
+    await expect(helpBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByText('이 제품만 가진 차별점', { exact: false })).toBeHidden();
+    await helpBtn.click();
+    await expect(page.getByRole('button', { name: '한 줄 소개 설명 접기' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('이 제품만 가진 차별점', { exact: false })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('00_product_help_open.png') });
+    await page.getByRole('button', { name: '한 줄 소개 설명 접기' }).click();
+    await expect(page.getByText('이 제품만 가진 차별점', { exact: false })).toBeHidden();
+    await page.getByRole('textbox', { name: '한 줄 소개' }).fill('물기를 순식간에 빨아들이는 3초 흡수력');
     await expect(nextBtn).toBeEnabled();
     await nextBtn.click();
 
@@ -56,7 +67,7 @@ test('8단계 제작 위저드 예외 · 크레딧 부족 → 충전 복귀 → 
     );
     await page.getByRole('button', { name: '그림으로 보기' }).click();
     expect((await sbP).status()).toBe(200);
-    await page.getByRole('heading', { name: '그림 콘티' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: '시안 확인' }).waitFor({ state: 'visible' });
     await page.waitForFunction(
       () => {
         const imgs = [...document.querySelectorAll('ol img')] as HTMLImageElement[];

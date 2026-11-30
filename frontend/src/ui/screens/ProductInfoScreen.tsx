@@ -46,7 +46,7 @@ export function ProductInfoScreen({
         <Button
           label="다음"
           isBlock
-          isDisabled={!name.trim()}
+          isDisabled={!name.trim() || !intro.trim()}
           onClick={() => onNext?.({ name, intro, photo })}
         />
       }
@@ -63,13 +63,22 @@ export function ProductInfoScreen({
         message={errorMessage}
         messageTone={errorMessage ? 'error' : 'neutral'}
       />
+      {/* 소구 포인트 칸. 쉼표·마침표로 나뉘어 광고에 쓸 사실 목록(verified_facts)이 되고, 광고 문구는 이 안에서만 만든다.
+          물음표 설명 글은 UX 라이팅 담당이 다듬는다 */}
       <TextField
         label="한 줄 소개"
         placeholder="한 줄로 자랑해 주세요"
         value={intro}
         onChange={setIntro}
         isMultiline
-        isOptional
+        isRequired
+        help={
+          <>
+            <p>다른 제품에는 없고 이 제품만 가진 차별점을 적어 주세요.</p>
+            <p>쉼표로 나눠 적으면 하나하나가 광고 문구의 근거가 돼요. 여기 적은 내용만 광고에 쓰고, 적지 않은 수치나 효과는 만들지 않아요.</p>
+            <p className="n-muted">예: 선 없이 어디서나 써요, 종이컵에 꽂아 쓰는 크기예요</p>
+          </>
+        }
       />
       {showPhotoUpload ? (
         <FilePicker
