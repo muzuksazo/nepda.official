@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import unquote
@@ -18,6 +20,7 @@ from .config import Settings
 from .genai_provider import parse_vertex_profiles
 from .media_delivery import resolve_media_url
 from .project_store import ProjectStore, persist_internal_accounts_to_storage
+from .render_wait import summarize_render_waits
 from .thumbnail_service import normalize_thumbnail_style
 from .track_a_templates import (
     MAX_TEMPLATE_VIDEO_BYTES,
@@ -29,6 +32,8 @@ from .track_a_templates import (
     update_track_a_template,
 )
 from .usage_telemetry import PRICING_VERSION, parse_pricing_overrides, pricing_catalog
+
+logger = logging.getLogger(__name__)
 
 
 STAGE_CATALOG: Dict[str, Dict[str, str]] = {
@@ -723,6 +728,42 @@ def build_admin_router(
             )
         return {"actor": user.email, "dev_open_admin": True}
 
+    def _render_wait_summary(days: int) -> Optional[Dict[str, Any]]:
+        """사용자가 실제로 기다린 생성 시간(만들기 시작 → 완성). AI 호출 지연의 합과는 다른 값이다."""
+        if job_store is None:
+            return None
+        since_iso = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        type_cache: Dict[str, str] = {}
+
+        def track_of(row: Dict[str, Any]) -> str:
+            payload = row.get("payload") or {}
+            # 본편 편집 경로는 트랙 이름("A_bgrade_reversal" 등)을 작업에 직접 적어 둔다
+            archetype = str(payload.get("track_archetype") or "").strip().upper()
+            if archetype[:2] in {"A_", "B_", "C_"}:
+                return archetype[0]
+            scn_id = str(payload.get("scenario_id") or "")
+            project_id = str(row.get("project_id") or "")
+            if not scn_id or not project_id:
+                return "OTHER"
+            key = f"{project_id}/{scn_id}"
+            if key not in type_cache:
+                try:
+                    scn = project_store.get_scenario(project_id, scn_id)
+                except Exception:
+                    scn = None
+                type_cache[key] = str((scn or {}).get("type") or "OTHER").upper()
+            return type_cache[key]
+
+        try:
+            return summarize_render_waits(
+                job_store.list_render_waits(since_iso=since_iso),
+                track_of=track_of,
+                outcomes=job_store.count_render_outcomes(since_iso=since_iso),
+            )
+        except Exception:
+            logger.exception("생성 대기 시간 집계에 실패했습니다")
+            return None
+
     @router.get("/usage/summary")
     def usage_summary(
         days: int = Query(default=30, ge=1, le=365),
@@ -862,6 +903,7 @@ def build_admin_router(
             "by_stage": enriched_stages,
             "recent_projects": enriched_projects,
             "by_billing_account": by_billing_account,
+            "render_wait": _render_wait_summary(days),
         }
         overrides = parse_pricing_overrides(settings.usage_pricing_overrides_json)
         return {

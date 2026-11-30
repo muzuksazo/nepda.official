@@ -10,7 +10,7 @@ import {
 // 1) 만드는 중 화면이 지어낸 남은 시간·퍼센트 대신 "보통 걸리는 시간 + 지난 시간"을 보여 주는지
 // 2) 썸네일을 고르기 전의 영상에는 표지가 없고, 8/8 에서 고친 뒤 "완료"를 누르면 표지가 붙은 다음에 넘어가는지
 test(
-  '만드는 중 시간 안내 · 표지는 고른 뒤에만 붙고 완료가 끝까지 기다림 · 내 영상 카드 재생',
+  '만드는 중 시간 안내 · 표지는 고른 뒤에만 붙고 완료가 끝까지 기다림 · 내 영상 카드 재생 · 어드민 대기 시간',
   { tag: ['@owner-me', '@owner-sangyoon', '@wizard', '@media', '@local'] },
   async ({ context, page, localEnv }) => {
     const iso = mintIsolatedUser(localEnv, { credits: 100, name: '시간·표지 테스터' });
@@ -101,6 +101,44 @@ test(
 
       await page.getByRole('button', { name: '이전' }).click();
       await page.getByRole('heading', { name: '내 영상' }).waitFor({ state: 'visible' });
+    });
+
+    await test.step('어드민: 방금 만든 영상의 실제 대기 시간(만들기 시작 → 완성)이 집계되고 화면에 보임', async () => {
+      const adminHeaders = { Cookie: `napda_session=${localEnv.adminToken}` };
+      const res = await page.request.get(`${localEnv.backendUrl}/v1/admin/usage/summary?days=1&limit=50`, {
+        headers: adminHeaders,
+      });
+      expect(res.status()).toBe(200);
+      const wait = ((await res.json()) as {
+        render_wait: {
+          by_track: { track: string; count: number; median_sec: number; p90_sec: number }[];
+          recent: { project_id: string; wait_sec: number; approx: boolean }[];
+        };
+      }).render_wait;
+      const mine = wait.recent.find((r) => r.project_id === projectId);
+      expect(mine, '방금 만든 프로젝트가 최근 완성 목록에 있어야 함').toBeTruthy();
+      expect(mine!.approx).toBe(false);
+      expect(mine!.wait_sec).toBeGreaterThan(0);
+      const all = wait.by_track.find((t) => t.track === 'ALL')!;
+      expect(all.count).toBeGreaterThanOrEqual(1);
+      expect(all.p90_sec).toBeGreaterThanOrEqual(all.median_sec);
+      test.info().annotations.push({ type: 'render_wait_sec', description: String(mine!.wait_sec) });
+
+      const adminContext = await page.context().browser()!.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        await addLocalSessionCookie(adminContext, localEnv.adminToken);
+        const adminPage = await adminContext.newPage();
+        await adminPage.goto(`${localEnv.frontendUrl}/admin`, { waitUntil: 'networkidle' });
+        const section = adminPage.getByRole('region', { name: '사용자가 기다린 생성 시간' });
+        await expect(section).toBeVisible({ timeout: 20_000 });
+        await expect(section.getByRole('columnheader', { name: '보통 (중앙값)' })).toBeVisible();
+        const allRow = section.getByRole('row').filter({ hasText: '전체' }).first();
+        await expect(allRow).toContainText(/\d+초/);
+        await section.scrollIntoViewIfNeeded();
+        await adminPage.screenshot({ path: test.info().outputPath('03_admin_render_wait.png'), fullPage: true });
+      } finally {
+        await adminContext.close();
+      }
     });
   },
 );

@@ -77,6 +77,34 @@ interface CycleUnitCostRow {
   avg_cached_tokens_per_project: number;
 }
 
+interface RenderWaitTrackRow {
+  track: string;
+  label: string;
+  count: number;
+  approx_count: number;
+  avg_sec: number;
+  median_sec: number;
+  p90_sec: number;
+  min_sec: number;
+  max_sec: number;
+  enough_samples: boolean;
+}
+
+interface RenderWaitSummary {
+  by_track: RenderWaitTrackRow[];
+  recent: Array<{
+    job_id: string;
+    project_id: string;
+    track: string;
+    started_at: string;
+    completed_at: string;
+    wait_sec: number;
+    approx: boolean;
+  }>;
+  outcomes: { completed: number; failed: number; canceled: number; in_progress: number };
+  min_samples_for_guidance: number;
+}
+
 interface ProjectUsageRow {
   project_id: string;
   product_name: string;
@@ -190,6 +218,7 @@ interface AdminUsageSummaryResponse {
   days: number;
   totals: UsageTotals;
   by_cycle?: CycleUnitCostRow[];
+  render_wait?: RenderWaitSummary | null;
   by_provider_model: ProviderModelRow[];
   by_stage: StageRow[];
   recent_projects: ProjectUsageRow[];
@@ -338,6 +367,14 @@ function fmtUsd(val: number | null | undefined, rate?: number | null): string {
     return `${usdStr} (약 ${Math.round(val * rate).toLocaleString()}원)`;
   }
   return usdStr;
+}
+
+function fmtWait(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined || !Number.isFinite(sec)) return '-';
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m > 0 ? `${m}분 ${s}초` : `${s}초`;
 }
 
 function fmtNum(val: number | null | undefined): string {
@@ -730,6 +767,74 @@ export function AdminUsagePage({
         )}
 
         {summary && (
+          <section className="napda-admin-card" aria-label="사용자가 기다린 생성 시간">
+            <div className="napda-admin-card-head">
+              <h2 className="napda-admin-card-title">
+                사용자가 기다린 생성 시간 (만들기 시작 → 완성 · 최근 {summary.days}일)
+              </h2>
+            </div>
+            <p className="napda-admin-note">
+              화면의 &lsquo;훅 붙여서 만들기&rsquo;를 누른 때부터 영상이 완성될 때까지의 실제 시간입니다. 대기열, 올린 영상 처리,
+              편집, 저장까지 들어 있어 아래 표의 AI 호출 시간 합보다 깁니다.
+              {summary.render_wait
+                ? ` 완성 ${summary.render_wait.outcomes.completed}건 · 실패 ${summary.render_wait.outcomes.failed}건 · 중단 ${summary.render_wait.outcomes.canceled}건 · 진행 중 ${summary.render_wait.outcomes.in_progress}건.`
+                : ''}
+            </p>
+            <div className="napda-admin-table-wrap">
+              <table className="napda-admin-table">
+                <thead>
+                  <tr>
+                    <th>유형</th>
+                    <th className="num">완성 건수</th>
+                    <th className="num">보통 (중앙값)</th>
+                    <th className="num">길면 (10건 중 9건이 이 안)</th>
+                    <th className="num">평균</th>
+                    <th className="num">가장 짧음 ~ 가장 김</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!summary.render_wait || summary.render_wait.by_track.length === 0 ? (
+                    <tr>
+                      <td colSpan={6}>이 기간에 완성된 생성이 없습니다.</td>
+                    </tr>
+                  ) : (
+                    summary.render_wait.by_track.map((row) => (
+                      <tr key={row.track} style={row.track === 'ALL' ? { fontWeight: 700 } : undefined}>
+                        <td>
+                          {row.label}
+                          {!row.enough_samples ? ' (표본 적음)' : ''}
+                        </td>
+                        <td className="num">
+                          {row.count}
+                          {row.approx_count > 0 ? ` (추정 ${row.approx_count})` : ''}
+                        </td>
+                        <td className="num">{fmtWait(row.median_sec)}</td>
+                        <td className="num">{fmtWait(row.p90_sec)}</td>
+                        <td className="num">{fmtWait(row.avg_sec)}</td>
+                        <td className="num">
+                          {fmtWait(row.min_sec)} ~ {fmtWait(row.max_sec)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {summary.render_wait && summary.render_wait.by_track.some((r) => r.approx_count > 0) && (
+              <p className="napda-admin-note">
+                &lsquo;추정&rsquo;은 완성 시각을 따로 적기 전에 끝난 작업입니다. 마지막 갱신 시각으로 대신 계산했습니다.
+              </p>
+            )}
+            {summary.render_wait && summary.render_wait.by_track.some((r) => !r.enough_samples) && (
+              <p className="napda-admin-note">
+                &lsquo;표본 적음&rsquo;은 완성 {summary.render_wait.min_samples_for_guidance}건 미만입니다. 사용자 화면의 예상 시간
+                문구를 고칠 근거로 쓰기에는 부족합니다.
+              </p>
+            )}
+          </section>
+        )}
+
+        {summary && (
           <section className="napda-admin-card">
             <div className="napda-admin-card-head">
               <h2 className="napda-admin-card-title">
@@ -746,7 +851,7 @@ export function AdminUsagePage({
                     <th className="num">최소 ~ 최대 (완성)</th>
                     <th className="num">전체 건당 평균</th>
                     <th className="num">사이클당 평균 호출</th>
-                    <th className="num">사이클당 평균 지연</th>
+                    <th className="num">사이클당 AI 호출 시간 합</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -80,6 +80,9 @@ class JobStore:
                 conn.execute("ALTER TABLE jobs ADD COLUMN deducted_credits INTEGER NOT NULL DEFAULT 0")
             if "refunded_credits" not in cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN refunded_credits INTEGER NOT NULL DEFAULT 0")
+            if "completed_at" not in cols:
+                # 사용자가 기다린 시간(만들기 시작 → 완성)을 재기 위한 완성 시각. 한 번 적히면 바뀌지 않는다.
+                conn.execute("ALTER TABLE jobs ADD COLUMN completed_at TEXT")
 
     def create_job(
         self,
@@ -130,11 +133,15 @@ class JobStore:
         deducted_credits: Optional[int] = None,
         refunded_credits: Optional[int] = None,
     ) -> Dict[str, Any]:
+        now = _now_iso()
         fields: List[str] = ["updated_at = ?"]
-        vals: List[Any] = [_now_iso()]
+        vals: List[Any] = [now]
         if status is not None:
             fields.append("status = ?")
             vals.append(status)
+            if status == "QC_READY":
+                fields.append("completed_at = COALESCE(completed_at, ?)")
+                vals.append(now)
         if stage is not None:
             fields.append("stage = ?")
             vals.append(stage)
@@ -183,6 +190,7 @@ class JobStore:
             "refunded_credits": int(row["refunded_credits"] or 0) if "refunded_credits" in keys else 0,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+            "completed_at": row["completed_at"] if "completed_at" in keys else None,
         }
 
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
@@ -208,6 +216,49 @@ class JobStore:
                 tuple(statuses),
             ).fetchall()
         return [self._row_to_dict(r) for r in rows]
+
+    def list_render_waits(self, *, since_iso: str, limit: int = 2000) -> List[Dict[str, Any]]:
+        """완성된 생성 작업의 시작·완성 시각. 사용자가 실제로 기다린 시간을 재는 데 쓴다.
+
+        완성 시각을 따로 적기 전에 끝난 작업은 마지막 갱신 시각으로 대신하고 ``approx`` 로 표시한다.
+        """
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, campaign_id, payload_json, created_at, updated_at, completed_at
+                FROM jobs
+                WHERE status = 'QC_READY' AND created_at >= ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (since_iso, max(1, int(limit))),
+            ).fetchall()
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"]) if row["payload_json"] else {}
+            except ValueError:
+                payload = {}
+            out.append(
+                {
+                    "id": row["id"],
+                    "project_id": row["campaign_id"],
+                    "payload": payload if isinstance(payload, dict) else {},
+                    "created_at": row["created_at"],
+                    "completed_at": row["completed_at"] or row["updated_at"],
+                    "approx": not row["completed_at"],
+                }
+            )
+        return out
+
+    def count_render_outcomes(self, *, since_iso: str) -> Dict[str, int]:
+        """기간 안에 시작된 생성 작업의 상태별 건수."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM jobs WHERE created_at >= ? GROUP BY status",
+                (since_iso,),
+            ).fetchall()
+        return {str(r["status"]): int(r["cnt"]) for r in rows}
 
     def count_jobs(self) -> int:
         with self._lock, self._connect() as conn:
