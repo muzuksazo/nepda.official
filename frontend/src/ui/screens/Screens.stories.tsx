@@ -52,6 +52,7 @@ import { ShootingGuideScreen } from './ShootingGuideScreen';
 import { StoryboardScreen } from './StoryboardScreen';
 import { ThumbnailDownloadScreen } from './ThumbnailDownloadScreen';
 import { UploadVideoScreen } from './UploadVideoScreen';
+import { NARRATION_VOICES } from '../../narrationVoices';
 import { VideoReviewScreen } from './VideoReviewScreen';
 
 /**
@@ -567,6 +568,20 @@ export const UploadVideo: Story = {
 export const UploadVideoSelected: Story = {
   name: '안1-7 영상 올리기 · 영상 고른 뒤',
   render: () => <UploadVideoScreen {...uploadArgs} initialFiles={[sampleUpload()]} cost={SAMPLE_CREDITS_PER_VIDEO} credits={120} />,
+};
+
+/** 앱이 실제로 보내는 목소리 목록(에디·유나·리드·레오). 예시 음성이 아직 없어 미리 듣기 버튼은 숨는다 */
+export const UploadVideoRealVoices: Story = {
+  name: '안1-7 영상 올리기 · 실제 목소리',
+  render: () => (
+    <UploadVideoScreen
+      {...uploadArgs}
+      voices={NARRATION_VOICES}
+      initialFiles={[sampleUpload()]}
+      cost={SAMPLE_CREDITS_PER_VIDEO}
+      credits={120}
+    />
+  ),
 };
 
 export const UploadVideoShort: Story = {
