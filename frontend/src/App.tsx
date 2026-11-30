@@ -50,7 +50,6 @@ import {
   type CreditPackage,
   type NavTab,
   type ShareHandlers,
-  type TtsVoice,
   type VideoComment,
 } from './ui/components';
 import event1 from './assets/events/event1.webp';
@@ -99,6 +98,7 @@ import type { GuideScene } from './ui/screens/ShootingGuideScreen';
 import type { StoryboardScene } from './ui/screens/StoryboardScreen';
 import { exportThumbnailPng } from './ui/thumbnails/exportThumbnailPng';
 import type { ThumbnailVariant } from './ui/thumbnails/presets';
+import { NARRATION_VOICES } from './narrationVoices';
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 const SUPPORT_EMAIL = 'dudnjsckrgo@gmail.com';
@@ -276,13 +276,6 @@ function splitProjects(projects: ProjectSummary[]): {
 
   return { inProgress, completed };
 }
-
-/**
- * 영상 올리기 화면에서 고르는 나레이션 목소리 (Inworld TTS voice id + 예시 음성 주소).
- * 비어 있으면 목소리 줄을 숨기고 voice_id 없이 보내 서버 기본 목소리로 만든다.
- * TODO: 실제로 쓸 Inworld 목소리 id와 예시 음성 파일이 정해지면 채운다.
- */
-const NARRATION_VOICES: readonly TtsVoice[] = [];
 
 function parseFactsFromIntro(name: string, intro: string): string[] {
   const raw = intro
