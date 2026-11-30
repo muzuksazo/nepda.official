@@ -6,7 +6,7 @@ FFmpeg 편집, 저장소 올리기까지 포함한 벽시계 시간이다.
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 TRACK_LABELS = [
@@ -107,3 +107,85 @@ def summarize_render_waits(
         },
         "min_samples_for_guidance": MIN_SAMPLES_FOR_GUIDANCE,
     }
+
+
+DEFAULT_ESTIMATE_LABEL = "보통 5~10분"
+
+
+def _minutes_label(median_sec: float, p90_sec: float) -> str:
+    """중앙값~90번째 백분위를 분 단위 문구로 바꾼다. 낮은 쪽은 내리고 높은 쪽은 올려 좁게 약속하지 않는다."""
+    low = max(1, int(median_sec // 60))
+    high = max(low, int(math.ceil(p90_sec / 60.0)))
+    if high == low:
+        return f"보통 {low}분쯤"
+    return f"보통 {low}~{high}분"
+
+
+def render_estimate(summary: Optional[Dict[str, Any]], hook_type: Optional[str] = None) -> Dict[str, Any]:
+    """사용자 화면에 보여 줄 예상 생성 시간.
+
+    고른 유형의 실측 표본이 충분하면 그 값을, 아니면 전체 실측을, 그것도 부족하면 고정 문구를 쓴다.
+    근거가 무엇인지(``source``)를 함께 돌려준다.
+    """
+    tracks = {row["track"]: row for row in ((summary or {}).get("by_track") or [])}
+    wanted = str(hook_type or "").strip().upper()
+    for key, source in ((wanted, "measured_type"), ("ALL", "measured_all")):
+        row = tracks.get(key) if key else None
+        if row and row.get("enough_samples"):
+            return {
+                "label": _minutes_label(float(row["median_sec"]), float(row["p90_sec"])),
+                "source": source,
+                "median_sec": float(row["median_sec"]),
+                "p90_sec": float(row["p90_sec"]),
+                "sample_count": int(row["count"]),
+            }
+    return {
+        "label": DEFAULT_ESTIMATE_LABEL,
+        "source": "default",
+        "median_sec": None,
+        "p90_sec": None,
+        "sample_count": int((tracks.get("ALL") or {}).get("count") or 0),
+    }
+
+
+def collect_render_waits(
+    job_store: Any,
+    project_store: Any,
+    *,
+    days: int = 30,
+    exact_only: bool = False,
+) -> Dict[str, Any]:
+    """저장소에서 완성 작업을 읽어 유형별 대기 시간 통계를 만든다. 어드민 표와 사용자 화면 예상 시간이 함께 쓴다.
+
+    ``exact_only`` 면 완성 시각이 따로 적힌 작업만 쓴다(사용자에게 보여 줄 값에는 추정을 섞지 않는다).
+    """
+    since_iso = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    type_cache: Dict[str, str] = {}
+
+    def track_of(row: Dict[str, Any]) -> str:
+        payload = row.get("payload") or {}
+        # 본편 편집 경로는 트랙 이름("A_bgrade_reversal" 등)을 작업에 직접 적어 둔다
+        archetype = str(payload.get("track_archetype") or "").strip().upper()
+        if archetype[:2] in {"A_", "B_", "C_"}:
+            return archetype[0]
+        scn_id = str(payload.get("scenario_id") or "")
+        project_id = str(row.get("project_id") or "")
+        if not scn_id or not project_id:
+            return "OTHER"
+        key = f"{project_id}/{scn_id}"
+        if key not in type_cache:
+            try:
+                scn = project_store.get_scenario(project_id, scn_id)
+            except Exception:
+                scn = None
+            type_cache[key] = str((scn or {}).get("type") or "OTHER").upper()
+        return type_cache[key]
+
+    rows = job_store.list_render_waits(since_iso=since_iso)
+    if exact_only:
+        rows = [r for r in rows if not r.get("approx")]
+    return summarize_render_waits(
+        rows,
+        track_of=track_of,
+        outcomes=job_store.count_render_outcomes(since_iso=since_iso),
+    )

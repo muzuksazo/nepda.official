@@ -77,6 +77,7 @@ from .project_schemas import (
     HookType,
     HookTypeMeta,
     HookTypesResponse,
+    RenderTimeEstimateResponse,
     OutputItem,
     OutputsResponse,
     PaddleWebhookAckResponse,
@@ -100,6 +101,7 @@ from .project_schemas import (
     WalletResponse,
 )
 from .project_store import ProjectStore
+from .render_wait import collect_render_waits, render_estimate
 from .retention import is_project_expired, purge_project_data, sync_project_status_with_job
 from .storage import StorageBackend
 from .store import JobStore
@@ -1670,6 +1672,20 @@ def build_projects_router(
     @router.get("/v1/auth/me", response_model=AuthMeResponse, tags=["Auth"])
     def auth_me(user: AuthenticatedUser = Depends(require_user)) -> AuthMeResponse:
         return AuthMeResponse(user=AuthUserResponse(**user.__dict__), quota=_quota(user.user_id, email=user.email))
+
+    @router.get("/v1/render-time-estimate", response_model=RenderTimeEstimateResponse, tags=["Generation"])
+    def render_time_estimate(
+        hook_type: Optional[HookType] = Query(default=None),
+        user: AuthenticatedUser = Depends(require_user),
+    ) -> RenderTimeEstimateResponse:
+        """만들기 전·만드는 중 화면에 보여 줄 예상 시간. 최근 30일 실측이 부족하면 고정 문구를 돌려준다."""
+        window_days = 30
+        try:
+            summary = collect_render_waits(job_store, project_store, days=window_days, exact_only=True)
+        except Exception:
+            logger.exception("예상 생성 시간 집계에 실패했습니다")
+            summary = None
+        return RenderTimeEstimateResponse(**render_estimate(summary, hook_type), window_days=window_days)
 
     @router.get("/v1/hook-types", response_model=HookTypesResponse, tags=["Planning"])
     def list_hook_types() -> HookTypesResponse:

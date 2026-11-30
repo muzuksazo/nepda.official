@@ -23,6 +23,18 @@ test(
     };
 
     await page.goto(`${localEnv.frontendUrl}/`, { waitUntil: 'networkidle' });
+    // 화면이 예상 시간을 서버에 묻는지, 받은 문구를 그대로 보여 주는지 본다
+    const estimateResponses: { status: number; label: string; source: string }[] = [];
+    page.on('response', (res) => {
+      if (!res.url().includes('/v1/render-time-estimate')) return;
+      void res
+        .json()
+        .then((body: { label: string; source: string }) =>
+          estimateResponses.push({ status: res.status(), label: body.label, source: body.source }),
+        )
+        .catch(() => undefined);
+    });
+
     const projectId = await completeLocalWizardToUpload(page, {
       productName: '초흡수 PVA 물걸레 스펀지',
       intro: '3초 만에 물기 순삭, 자취방 필수템',
@@ -33,11 +45,18 @@ test(
       await expect(page.getByRole('button', { name: '훅 붙여서 만들기' })).toBeEnabled({ timeout: 20_000 });
       await expect(page.getByText('보통 5~10분').first()).toBeVisible();
       await expect(page.getByText('2~3분')).toHaveCount(0);
+      await expect.poll(() => estimateResponses.length, { timeout: 10_000 }).toBeGreaterThan(0);
+      const estimate = estimateResponses[0];
+      expect(estimate.status).toBe(200);
+      // 로컬은 완성 표본이 5건 미만이라 서버가 기본 문구를 돌려준다
+      expect(['default', 'measured_all', 'measured_type']).toContain(estimate.source);
+      await expect(page.getByText(estimate.label).first()).toBeVisible();
+      test.info().annotations.push({ type: 'render_estimate', description: `${estimate.label} (${estimate.source})` });
     });
 
     await test.step('만드는 중: 보통 걸리는 시간과 지난 시간, 지어낸 남은 시간·퍼센트 없음', async () => {
       await page.getByRole('button', { name: '훅 붙여서 만들기' }).click();
-      await expect(page.getByText(/보통 5~10분 걸려요\. \d+초 지났어요\./)).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(/보통 \d+(~\d+)?분쯤? 걸려요\. \d+초 지났어요\./)).toBeVisible({ timeout: 20_000 });
       // 만드는 중인 바로 그 순간의 화면을 본다 (로컬 렌더는 금방 끝나 완료 화면으로 바뀐다)
       const snapshot = await page.evaluate(() => ({
         text: document.body.innerText,

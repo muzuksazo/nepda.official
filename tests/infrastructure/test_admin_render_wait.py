@@ -174,6 +174,59 @@ class TestRenderWaitStats(unittest.TestCase):
             self.assertEqual(len(wait["recent"]), 5)
             self.assertTrue(all(r["wait_sec"] > 0 for r in wait["recent"]))
 
+    def test_user_estimate_uses_measured_waits_only_when_there_are_enough(self) -> None:
+        from app.auth import issue_session_token
+        from app.render_wait import render_estimate
+
+        # 표본이 없으면 고정 문구
+        self.assertEqual(render_estimate(None)["label"], "보통 5~10분")
+        self.assertEqual(render_estimate(None)["source"], "default")
+
+        with temporary_directory() as td:
+            root = Path(td)
+            settings = _settings(root)
+            projects = ProjectStore(settings.db_path)
+            jobs = JobStore(settings.db_path)
+            user = AuthenticatedUser(user_id="usr_est", email="user@example.com", name="User")
+            projects.upsert_user(user)
+            now = datetime.now(timezone.utc)
+            client = TestClient(create_app(settings, store=jobs, project_store=projects))
+            cookies = {"napda_session": issue_session_token(user, settings.session_secret)[0]}
+
+            def add(job_id: str, track: str, wait_sec: int, *, legacy: bool = False) -> None:
+                jobs.create_job(job_id, f"prj_{job_id}", {"track_archetype": track})
+                jobs.update_job(job_id, status="QC_READY", stage="QC_READY")
+                created = now - timedelta(hours=3)
+                finished = created + timedelta(seconds=wait_sec)
+                _set_times(
+                    settings.db_path, job_id, created=created, completed=None if legacy else finished, updated=finished
+                )
+
+            self.assertEqual(client.get("/v1/render-time-estimate").status_code, 401)
+
+            # 추정(완성 시각 없는 옛 작업)만 있으면 사용자 화면에는 쓰지 않는다
+            for i in range(6):
+                add(f"old{i}", "B_info_hook_offset", 3000, legacy=True)
+            res = client.get("/v1/render-time-estimate?hook_type=B", cookies=cookies)
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(res.json()["source"], "default")
+            self.assertEqual(res.json()["label"], "보통 5~10분")
+
+            # B안 실측 5건: 중앙값 7분, 10건 중 9건이 11분 5초 안 → 올림해서 12분
+            for i, sec in enumerate([360, 400, 420, 500, 665]):
+                add(f"b{i}", "B_info_hook_offset", sec)
+            body = client.get("/v1/render-time-estimate?hook_type=B", cookies=cookies).json()
+            self.assertEqual(body["source"], "measured_type")
+            self.assertEqual(body["sample_count"], 5)
+            self.assertEqual(body["median_sec"], 420.0)
+            self.assertEqual(body["p90_sec"], 665.0)
+            self.assertEqual(body["label"], "보통 7~12분")
+
+            # A안은 표본이 없으므로 전체 실측으로 대신한다
+            other = client.get("/v1/render-time-estimate?hook_type=A", cookies=cookies).json()
+            self.assertEqual(other["source"], "measured_all")
+            self.assertEqual(other["label"], "보통 7~12분")
+
 
 if __name__ == "__main__":
     unittest.main()

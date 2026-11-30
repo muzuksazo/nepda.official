@@ -70,6 +70,17 @@ class HookTypesResponse(BaseModel):
     types: List[HookTypeMeta]
 
 
+class RenderTimeEstimateResponse(BaseModel):
+    """사용자 화면의 예상 생성 시간. `source`가 `default`면 실측 표본이 부족해 고정 문구를 쓴 것이다."""
+
+    label: str
+    source: Literal["measured_type", "measured_all", "default"]
+    median_sec: Optional[float] = None
+    p90_sec: Optional[float] = None
+    sample_count: int = 0
+    window_days: int = 30
+
+
 class ProductInput(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     category: ProductCategory

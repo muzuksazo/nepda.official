@@ -34,6 +34,8 @@ export interface UploadVideoScreenProps {
   initialIsShort?: boolean;
   /** 예상 소요 시간(서버가 알려 주는 값). 크레딧 값을 모를 때 버튼 위 한 줄에 총 시간만 쓴다 */
   estimate?: { total: string; stages: TimeEstimateStage[] };
+  /** 예상 소요 시간 문구만 바꿀 때(서버 실측). estimate.total 보다 우선한다 */
+  estimateTotal?: string;
   /** 내부 테스트 계정 여부 (크레딧·일일 한도 면제) */
   isInternalAccount?: boolean;
   /**
@@ -63,7 +65,8 @@ export function UploadVideoScreen({
   onBack,
   onReviewGuide,
   onCreate,
-  estimate = SAMPLE_ESTIMATE,
+  estimate: estimateProp = SAMPLE_ESTIMATE,
+  estimateTotal,
   cost,
   credits,
   onCharge,
@@ -73,6 +76,7 @@ export function UploadVideoScreen({
   initialVoiceId,
   onVoiceChange,
 }: UploadVideoScreenProps) {
+  const estimate = estimateTotal ? { ...estimateProp, total: estimateTotal } : estimateProp;
   const [files, setFiles] = useState<File[]>(initialFiles);
   const file = files.length > 0;
   const [isShortOpen, setIsShortOpen] = useState(initialIsShort);
