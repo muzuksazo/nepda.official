@@ -1742,6 +1742,17 @@ textarea.n-input {
   height: 4px;
   border-radius: 2px 2px 0 0;
   background: var(--text);
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms var(--ease-out);
+}
+
+/* 고른 탭이 바뀌면 막대가 가운데서 넓어지며 나타난다 (뚝 옮겨 붙지 않게) */
+@starting-style {
+  .n-tab.is-on::after {
+    transform: scaleX(0.3);
+    opacity: 0;
+  }
 }
 
 .n-tab:focus-visible {
@@ -1990,7 +2001,17 @@ button.n-list-row:active {
   color: transparent;
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+    border-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* "선택"을 누르면 체크 원이 작게 시작해 자리를 잡는다 */
+@starting-style {
+  .n-project-select__check {
+    opacity: 0;
+    transform: scale(0.6);
+  }
 }
 
 /* 고른 카드: 선택 카드와 같은 라임 틴트 테두리 + 라임 체크 */
@@ -2943,6 +2964,24 @@ button.n-list-row:active {
   color: var(--danger);
 }
 
+/* 방금 좋아요를 눌렀을 때만 하트가 한 번 톡 튄다 (처음부터 눌려 있던 하트는 가만히 있다) */
+.n-post__action.is-popping svg,
+.n-viewer__action.is-popping svg {
+  animation: n-like-pop 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes n-like-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 /* "(B) 만들기": 게시자 줄 오른쪽, 테두리 없는 회색(#F6F6F6) 알약 + 검정 글자. 라임 유형 배지가 버튼임을 알린다 */
 .n-post__remix {
   display: inline-flex;
@@ -3743,6 +3782,35 @@ button.n-noti:focus-visible {
   }
 }
 
+/* 닫을 때: 올라온 길로 다시 내려간다(들어올 때 250ms보다 짧게). 닫히는 중엔 누를 수 없다 */
+.n-sheet-presence {
+  display: contents;
+}
+
+.n-sheet-presence.is-closing .n-sheet-layer {
+  pointer-events: none;
+}
+
+.n-sheet-presence.is-closing .n-sheet-backdrop {
+  animation: n-fade-out 180ms var(--ease-out) forwards;
+}
+
+.n-sheet-presence.is-closing .n-sheet {
+  animation: n-sheet-down 200ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes n-sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes n-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes n-fade-in {
   from {
     opacity: 0;
@@ -4425,5 +4493,24 @@ button.n-noti:focus-visible {
   .n-splash__bg,
   .n-splash__logo {
     animation: none;
+  }
+}
+
+/* ---------- 드문 성공 순간: 냅다곰이 톡 튀어나온다 (충전 완료 등) ---------- */
+.n-pop-in {
+  animation: n-pop-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes n-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.85) translateY(8px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    transform: none;
   }
 }

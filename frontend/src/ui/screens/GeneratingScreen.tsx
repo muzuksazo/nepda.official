@@ -214,7 +214,8 @@ export function GeneratingScreen({
       footer={footer}
     >
       <Stack gap={20} align="center" style={{ textAlign: 'center', paddingTop: 8 }}>
-        <div className={`n-gen__mascot${isDone || isStopped ? '' : ' is-working'}`}>
+        {/* 완성되는 순간 냅다곰이 한 번 톡 튀어나온다 (드문 성공 순간) */}
+        <div className={`n-gen__mascot${isDone ? ' n-pop-in' : isStopped ? '' : ' is-working'}`}>
           <Mascot src={mascot} />
         </div>
         <Stack gap={6} align="center">

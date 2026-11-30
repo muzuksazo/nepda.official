@@ -22,8 +22,40 @@ export interface ConfirmSheetProps {
  * 아래에서 올라오는 확인 시트. 로그아웃·탈퇴처럼 한 번 더 물어봐야 하는 행동에 쓴다.
  * 뒤 화면은 MobileScreen의 isInert로 함께 잠근다.
  */
+/** 시트가 내려가며 사라지는 시간(ms). components.css의 n-sheet-down과 같은 값 */
+const SHEET_EXIT_MS = 200;
+
+/**
+ * 시트를 닫을 때 바로 지우지 않고, 내려가는 동안(200ms) 마지막 모습을 그대로 붙잡아 둔다.
+ * 열릴 때 올라온 길로 다시 내려가게 하는 부분이다. 닫히는 중에는 누를 수 없다.
+ */
+export function SheetPresence({ isOpen, children }: { isOpen: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState<ReactNode>(isOpen ? children : null);
+  const [isClosing, setIsClosing] = useState(false);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+
+  // 열려 있는 동안은 최신 내용을 기억하고, 닫히는 순간 '닫히는 중'으로 넘어간다 (렌더 중 상태 맞추기)
+  if (isOpen && shown !== children) setShown(children);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    setIsClosing(!isOpen);
+  }
+
+  useEffect(() => {
+    if (!isClosing) return;
+    const timer = window.setTimeout(() => {
+      setIsClosing(false);
+      setShown(null);
+    }, SHEET_EXIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isClosing]);
+
+  if (!isOpen && !isClosing) return null;
+  return <div className={`n-sheet-presence${isClosing ? ' is-closing' : ''}`}>{isOpen ? children : shown}</div>;
+}
+
 export function ConfirmSheet({ isOpen, ...rest }: ConfirmSheetProps) {
-  return isOpen ? <ConfirmSheetDialog {...rest} /> : null;
+  return <SheetPresence isOpen={isOpen}>{isOpen ? <ConfirmSheetDialog {...rest} /> : null}</SheetPresence>;
 }
 
 function ConfirmSheetDialog({
@@ -124,7 +156,7 @@ export interface InfoSheetProps {
  * 아래에서 올라오는 안내 시트. 약관·환불 정책·문의·오류 안내에 쓴다.
  */
 export function InfoSheet({ isOpen, ...rest }: InfoSheetProps) {
-  return isOpen ? <InfoSheetDialog {...rest} /> : null;
+  return <SheetPresence isOpen={isOpen}>{isOpen ? <InfoSheetDialog {...rest} /> : null}</SheetPresence>;
 }
 
 function InfoSheetDialog({

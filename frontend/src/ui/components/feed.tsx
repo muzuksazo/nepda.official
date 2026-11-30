@@ -54,6 +54,8 @@ export function FeedPost({
   onRemix,
 }: FeedPostProps) {
   const [isLiked, setIsLiked] = useState(initialIsLiked);
+  // 방금 좋아요를 눌렀을 때만 하트가 한 번 튄다
+  const [isPopping, setIsPopping] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const shownLikes = likeCount + (isLiked === initialIsLiked ? 0 : isLiked ? 1 : -1);
 
@@ -127,13 +129,15 @@ export function FeedPost({
       <div className="n-post__actions">
         <button
           type="button"
-          className={`n-post__action${isLiked ? ' is-on' : ''}`}
+          className={`n-post__action${isLiked ? ' is-on' : ''}${isPopping ? ' is-popping' : ''}`}
           aria-pressed={isLiked}
           aria-label="좋아요"
           onClick={() => {
             setIsLiked(!isLiked);
+            setIsPopping(!isLiked);
             onToggleLike?.(!isLiked);
           }}
+          onAnimationEnd={() => setIsPopping(false)}
         >
           <Heart size={24} fill={isLiked ? 'currentColor' : 'none'} />
         </button>

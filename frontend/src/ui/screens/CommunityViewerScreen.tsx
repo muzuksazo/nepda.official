@@ -55,6 +55,8 @@ export function CommunityViewerScreen({
 }: CommunityViewerScreenProps) {
   const [activeId, setActiveId] = useState<string | undefined>(initialId ?? items[0]?.id);
   const [likeOverrides, setLikeOverrides] = useState<Record<string, boolean>>({});
+  // 방금 좋아요를 누른 영상만 하트가 한 번 튄다
+  const [poppingLikeId, setPoppingLikeId] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(true);
   const [pausedId, setPausedId] = useState<string | null>(null);
   const [isReporting, setIsReporting] = useState(initialIsReporting);
@@ -227,13 +229,15 @@ export function CommunityViewerScreen({
                   <div className="n-viewer__rail">
                     <button
                       type="button"
-                      className={`n-viewer__action${isLiked ? ' is-on' : ''}`}
+                      className={`n-viewer__action${isLiked ? ' is-on' : ''}${poppingLikeId === video.id ? ' is-popping' : ''}`}
                       aria-pressed={isLiked}
                       aria-label={`좋아요 ${formatCount(likeCount)}개`}
                       onClick={() => {
                         setLikeOverrides((prev) => ({ ...prev, [video.id]: !isLiked }));
+                        setPoppingLikeId(isLiked ? null : video.id);
                         onToggleLike?.(video.id, !isLiked);
                       }}
+                      onAnimationEnd={() => setPoppingLikeId(null)}
                     >
                       <Heart size={22} fill={isLiked ? 'currentColor' : 'none'} />
                       <span className="n-viewer__action-count n-num" aria-hidden="true">

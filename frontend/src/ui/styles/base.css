@@ -60,6 +60,11 @@ body {
   border: 0;
 }
 
+/* 누르는 요소: 두 번 눌러 확대 대기(약 300ms)를 없애 바로 반응하게 */
+.napda-root :is(button, a, [role='button'], label, input, select, textarea) {
+  touch-action: manipulation;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .napda-root *,
   .napda-root *::before,
