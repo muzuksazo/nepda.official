@@ -9,7 +9,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .auth import AuthenticatedUser
 
@@ -136,6 +136,24 @@ class ProjectStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_hooks_project_created
                     ON hooks(project_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS community_likes (
+                    project_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (project_id, user_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS community_comments (
+                    comment_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    author_name TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_community_comments_project
+                    ON community_comments(project_id, created_at);
 
                 CREATE TABLE IF NOT EXISTS credit_wallets (
                     user_id TEXT PRIMARY KEY,
@@ -406,6 +424,94 @@ class ProjectStore:
             conn.execute(f"UPDATE projects SET {', '.join(fields)} WHERE id = ?", vals)
         self._notify_write()
         return self.get_project(project_id)  # type: ignore[return-value]
+
+    # ---- 구경하기 좋아요·댓글 ----
+
+    def set_community_like(self, project_id: str, user_id: str, liked: bool) -> None:
+        with self._lock, self._connect() as conn:
+            if liked:
+                conn.execute(
+                    "INSERT OR IGNORE INTO community_likes (project_id, user_id, created_at) VALUES (?, ?, ?)",
+                    (project_id, user_id, _now_utc().isoformat()),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM community_likes WHERE project_id = ? AND user_id = ?",
+                    (project_id, user_id),
+                )
+        self._notify_write()
+
+    def community_counts(self, project_ids: List[str]) -> Dict[str, Dict[str, int]]:
+        """영상별 좋아요·댓글 수. 없으면 0."""
+        out: Dict[str, Dict[str, int]] = {pid: {"likes": 0, "comments": 0} for pid in project_ids}
+        if not project_ids:
+            return out
+        marks = ",".join("?" for _ in project_ids)
+        with self._lock, self._connect() as conn:
+            for r in conn.execute(
+                f"SELECT project_id, COUNT(*) AS n FROM community_likes WHERE project_id IN ({marks}) GROUP BY project_id",
+                project_ids,
+            ):
+                out[r["project_id"]]["likes"] = int(r["n"])
+            for r in conn.execute(
+                f"SELECT project_id, COUNT(*) AS n FROM community_comments WHERE project_id IN ({marks}) GROUP BY project_id",
+                project_ids,
+            ):
+                out[r["project_id"]]["comments"] = int(r["n"])
+        return out
+
+    def liked_project_ids(self, user_id: str, project_ids: List[str]) -> Set[str]:
+        if not project_ids:
+            return set()
+        marks = ",".join("?" for _ in project_ids)
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT project_id FROM community_likes WHERE user_id = ? AND project_id IN ({marks})",
+                [user_id, *project_ids],
+            ).fetchall()
+        return {r["project_id"] for r in rows}
+
+    def list_community_comments(self, project_id: str, limit: int = 200) -> List[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM community_comments WHERE project_id = ? ORDER BY created_at ASC, comment_id ASC LIMIT ?",
+                (project_id, int(limit)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_community_comment(
+        self, comment_id: str, project_id: str, user_id: str, author_name: str, text: str
+    ) -> Dict[str, Any]:
+        now_iso = _now_utc().isoformat()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO community_comments (comment_id, project_id, user_id, author_name, text, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (comment_id, project_id, user_id, author_name, text, now_iso),
+            )
+        self._notify_write()
+        return {
+            "comment_id": comment_id,
+            "project_id": project_id,
+            "user_id": user_id,
+            "author_name": author_name,
+            "text": text,
+            "created_at": now_iso,
+        }
+
+    def delete_community_comment(self, project_id: str, comment_id: str, user_id: str) -> bool:
+        """본인 댓글만 지운다. 지웠으면 True."""
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM community_comments WHERE project_id = ? AND comment_id = ? AND user_id = ?",
+                (project_id, comment_id, user_id),
+            )
+            deleted = cur.rowcount > 0
+        if deleted:
+            self._notify_write()
+        return deleted
 
     def set_thumbnail_card_key(self, project_id: str, card_key: str) -> None:
         """목록용 작은 표지 키만 기록한다. 피드 순서가 바뀌지 않도록 updated_at은 건드리지 않는다."""

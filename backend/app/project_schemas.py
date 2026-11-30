@@ -453,11 +453,40 @@ class CommunityVideoItem(BaseModel):
     thumbnail_url: Optional[str] = None
     video_url: Optional[str] = None
     like_count: int = 0
+    comment_count: int = 0
+    is_liked: bool = False
     created_at: str
 
 
 class CommunityVideosResponse(BaseModel):
     items: List[CommunityVideoItem] = Field(default_factory=list)
+
+
+class CommunityLikeRequest(BaseModel):
+    liked: bool
+
+
+class CommunityLikeResponse(BaseModel):
+    project_id: str
+    is_liked: bool
+    like_count: int
+
+
+class CommunityCommentItem(BaseModel):
+    id: str
+    author_name: str
+    text: str
+    created_at: str
+    is_mine: bool = False
+
+
+class CommunityCommentsResponse(BaseModel):
+    items: List[CommunityCommentItem] = Field(default_factory=list)
+
+
+class CreateCommunityCommentRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=300)
+    author_name: Optional[str] = Field(default=None, max_length=20)
 
 
 CreditPackageId = Literal["c30", "c100", "c300"]

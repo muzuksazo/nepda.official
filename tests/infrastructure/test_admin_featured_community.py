@@ -105,6 +105,22 @@ class TestAdminFeaturedCommunity(unittest.TestCase):
             expires = datetime.fromisoformat(store.get_project(pid)["expires_at"])
             self.assertGreater(expires, datetime.now(timezone.utc) + timedelta(days=365))
 
+    def test_featured_video_can_be_hidden(self) -> None:
+        with temporary_directory() as tmp:
+            root = Path(tmp)
+            client, store, storage_root = self._client(root)
+            (storage_root / "featured/v1").mkdir(parents=True)
+            (storage_root / "featured/v1/master_with_cover.mp4").write_bytes(b"mp4")
+            Image.new("RGB", (1080, 1920)).save(storage_root / "featured/v1/cover.png")
+            pid = client.post("/v1/admin/community/featured", json=self._body(), headers=BEARER).json()["project_id"]
+            store.create_project("prj_user", "someone", product={"name": "x"}, selected_types=["A"], flow_mode="x")
+
+            self.assertEqual(client.delete("/v1/admin/community/featured/prj_user", headers=BEARER).status_code, 404)
+            self.assertEqual(client.delete(f"/v1/admin/community/featured/{pid}").status_code, 401)
+            res = client.delete(f"/v1/admin/community/featured/{pid}", headers=BEARER)
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(client.get("/v1/community/videos").json()["items"], [])
+
     def test_missing_object_is_rejected(self) -> None:
         with temporary_directory() as tmp:
             client, _, _ = self._client(Path(tmp))
