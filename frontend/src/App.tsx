@@ -1127,7 +1127,7 @@ export function App() {
         // 유형은 고른 시나리오의 것을 먼저 따른다. 프로젝트는 유형을 고르기 전에 만들어져
         // selected_types 가 기본값 A 로 남아 있을 수 있다(탐색 목록도 같은 기준).
         const reopenedScenario =
-          proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.[0];
+          proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.at(-1);
         (proj.scenarios ?? []).forEach((scn) => knownScenarioIdsRef.current.add(scn.scenario_id));
         const scenarioType = reopenedScenario?.type;
         const firstType: HookType =
@@ -1140,7 +1140,7 @@ export function App() {
         setThumbError(null);
 
         const selScn =
-          proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.[0];
+          proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.at(-1);
         if (selScn) {
           setScenarioId(selScn.scenario_id);
           setScenarioText(formatScenarioText(selScn));
@@ -1232,6 +1232,12 @@ export function App() {
     [applyDeliverables, pollRenderCompletion],
   );
 
+  // 만들기를 멈추고 홈으로. 지금까지 한 단계는 서버에 남아 있어 홈의 "이어 하기"로 가장 먼 단계부터 다시 시작한다
+  const exitCreation = useCallback(() => {
+    setCreationStep(null);
+    void queryClient.invalidateQueries({ queryKey: getListProjectsV1ProjectsGetQueryKey() });
+  }, [queryClient]);
+
   const handleProductNext = useCallback(
     async (info: ProductInfo) => {
       setProductInfo(info);
@@ -1269,6 +1275,12 @@ export function App() {
   const handleHookNext = useCallback(
     async (selected: HookType[]) => {
       const primary = selected[0] ?? 'A';
+      // 뒤로 왔다가 같은 유형으로 다시 넘어가면 이미 쓴 시나리오를 그대로 보여 준다.
+      // 다시 쓰면 무료 시나리오 횟수를 쓰고, 이미 그린 콘티·촬영 가이드와 어긋난다.
+      if (primary === hookType && scenarioId && !skippedDrafts) {
+        setCreationStep('scenario');
+        return;
+      }
       setHookType(primary);
       setSkippedDrafts(false);
       setScenarioText(undefined);
@@ -1315,7 +1327,7 @@ export function App() {
         );
       }
     },
-    [projectId],
+    [hookType, projectId, scenarioId, skippedDrafts],
   );
 
   const handleGoStoryboard = useCallback(
@@ -2252,6 +2264,7 @@ export function App() {
           initialSelected={[hookType]}
           creditsPerVideo={creditsPerVideo}
           onBack={() => setCreationStep('product')}
+          onExit={exitCreation}
           onNext={(selected) => {
             void handleHookNext(selected);
           }}
@@ -2274,6 +2287,7 @@ export function App() {
           hookType={hookType}
           scenario={scenarioText}
           onBack={() => setCreationStep('hook')}
+          onExit={exitCreation}
           onShootingGuide={() => {
             void handleGoShootingGuide();
           }}
@@ -2293,6 +2307,7 @@ export function App() {
             void handleGoStoryboard(true);
           }}
           onBack={() => setCreationStep('scenario')}
+          onExit={exitCreation}
           onShootingGuide={() => {
             void handleGoShootingGuide();
           }}
@@ -2303,6 +2318,7 @@ export function App() {
         <ShootingGuideScreen
           scenes={guideScenes}
           onBack={() => setCreationStep('scenario')}
+          onExit={exitCreation}
           onUpload={() => setCreationStep('upload')}
         />
       );
@@ -2319,6 +2335,7 @@ export function App() {
           initialVoiceId={narrationVoiceId}
           onVoiceChange={setNarrationVoiceId}
           onBack={() => setCreationStep(skippedDrafts ? 'hook' : 'guide')}
+          onExit={exitCreation}
           onReviewGuide={skippedDrafts ? undefined : () => setCreationStep('guide')}
           onCreate={(files) => {
             void handleUploadAndRender(files);

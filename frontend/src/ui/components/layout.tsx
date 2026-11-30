@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import { Bell, ChevronLeft, ChevronRight, Folder, Home, Lightning, Search, User, type IconProps } from '../icons';
+import { Bell, ChevronLeft, ChevronRight, Folder, Home, Lightning, Search, User, X, type IconProps } from '../icons';
 import { brand } from '../brand';
 import { IconButton, ProgressBar } from './primitives';
 
@@ -214,18 +214,21 @@ export interface FlowHeaderProps {
   onBack?: () => void;
   /** 뒤로 버튼의 스크린 리더 이름 (기본 "이전") */
   backLabel?: string;
+  /** 있으면 오른쪽 끝에 X(나가기). 만들기를 멈추고 홈으로 간다 */
+  onExit?: () => void;
 }
 
-/** 만들기 흐름 상단: [뒤로 · 제목 · 단계] 한 줄 + 바로 아래 진행 막대 */
-export function FlowHeader({ title, step, onBack, backLabel = '이전' }: FlowHeaderProps) {
+/** 만들기 흐름 상단: [뒤로 · 제목 · 단계 · (나가기)] 한 줄 + 바로 아래 진행 막대 */
+export function FlowHeader({ title, step, onBack, backLabel = '이전', onExit }: FlowHeaderProps) {
   return (
-    <header className="n-flow-header">
+    <header className={`n-flow-header${onExit ? ' n-flow-header--exit' : ''}`}>
       <div className="n-row" style={{ gap: 4 }}>
         <IconButton label={backLabel} icon={<ChevronLeft size={26} />} onClick={onBack} />
         <h1 className="n-title">{title}</h1>
         <span className="n-flow-header__step n-num">
           <b>{step}</b> / {FLOW_TOTAL_STEPS}
         </span>
+        {onExit ? <IconButton label="나가기" icon={<X size={24} />} onClick={onExit} /> : null}
       </div>
       <div style={{ paddingLeft: 12 }}>
         <ProgressBar label="진행 단계" value={step} max={FLOW_TOTAL_STEPS} />

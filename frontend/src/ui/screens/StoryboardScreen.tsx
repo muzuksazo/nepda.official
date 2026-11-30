@@ -14,6 +14,8 @@ export interface StoryboardScreenProps {
   error?: string | null;
   onRetry?: () => void;
   onBack?: () => void;
+  /** 만들기를 멈추고 홈으로 (지금까지 한 단계는 저장돼 있어 홈에서 이어 할 수 있다) */
+  onExit?: () => void;
   onShootingGuide?: () => void;
 }
 
@@ -25,6 +27,7 @@ export function StoryboardScreen({
   error = null,
   onRetry,
   onBack,
+  onExit,
   onShootingGuide,
 }: StoryboardScreenProps) {
   // 컷 수는 실제로 받은 그림 수를 따른다. 아직 그리는 중이면 수를 말하지 않는다.
@@ -34,7 +37,7 @@ export function StoryboardScreen({
 
   return (
     <MobileScreen
-      header={<FlowHeader title="시안 확인" step={4} onBack={onBack} />}
+      header={<FlowHeader title="시안 확인" step={4} onBack={onBack} onExit={onExit} />}
       footer={<Button label="촬영 가이드 받기" isBlock onClick={onShootingGuide} />}
     >
       <ScreenTitle title="먼저, 확인해 보세요" description={description} />

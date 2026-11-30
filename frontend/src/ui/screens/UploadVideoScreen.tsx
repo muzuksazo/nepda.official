@@ -21,6 +21,8 @@ export interface UploadVideoScreenProps {
   hookType: HookType;
   initialFiles?: File[];
   onBack?: () => void;
+  /** 만들기를 멈추고 홈으로 (지금까지 한 단계는 저장돼 있어 홈에서 이어 할 수 있다) */
+  onExit?: () => void;
   onReviewGuide?: () => void;
   /** 고른 영상들 (촬영 순서). 1개 이상 */
   onCreate?: (files: File[]) => void;
@@ -63,6 +65,7 @@ export function UploadVideoScreen({
   hookType,
   initialFiles = [],
   onBack,
+  onExit,
   onReviewGuide,
   onCreate,
   estimate: estimateProp = SAMPLE_ESTIMATE,
@@ -124,7 +127,7 @@ export function UploadVideoScreen({
     <>
       <MobileScreen
         isInert={isShortOpen}
-        header={<FlowHeader title="영상 올리기" step={6} onBack={onBack} />}
+        header={<FlowHeader title="영상 올리기" step={6} onBack={onBack} onExit={onExit} />}
         footerSummary={summary}
         footer={<Button label="훅 붙여서 만들기" isBlock isDisabled={!file} onClick={create} />}
       >

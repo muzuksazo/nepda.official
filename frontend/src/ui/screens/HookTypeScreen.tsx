@@ -7,6 +7,8 @@ export interface HookTypeScreenProps {
   /** 영상 한 편당 크레딧(있으면 안내 문구에 표시) */
   creditsPerVideo?: number;
   onBack?: () => void;
+  /** 만들기를 멈추고 홈으로 (지금까지 한 단계는 저장돼 있어 홈에서 이어 할 수 있다) */
+  onExit?: () => void;
   onNext?: (selected: HookType[]) => void;
   onSkipToVideo?: (selected: HookType[]) => void;
 }
@@ -16,6 +18,7 @@ export function HookTypeScreen({
   initialSelected = [],
   creditsPerVideo,
   onBack,
+  onExit,
   onNext,
   onSkipToVideo,
 }: HookTypeScreenProps) {
@@ -25,7 +28,7 @@ export function HookTypeScreen({
 
   return (
     <MobileScreen
-      header={<FlowHeader title="유형 선택" step={2} onBack={onBack} />}
+      header={<FlowHeader title="유형 선택" step={2} onBack={onBack} onExit={onExit} />}
       footerSummary={
         <>
           <span className="n-semibold" style={{ color: 'var(--text)' }} aria-live="polite">

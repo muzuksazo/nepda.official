@@ -544,7 +544,7 @@ export const StoryboardFilled: Story = {
 
 export const ShootingGuide: Story = {
   name: '안1-6 촬영 가이드',
-  render: () => <ShootingGuideScreen scenes={SAMPLE_GUIDE_SCENES} onBack={fn()} onUpload={fn()} />,
+  render: () => <ShootingGuideScreen scenes={SAMPLE_GUIDE_SCENES} onBack={fn()} onExit={fn()} onUpload={fn()} />,
 };
 
 /** 영상 올리기 스토리들이 함께 쓰는 예시 영상·콜백 */
@@ -553,6 +553,7 @@ const uploadArgs = {
   voices: SAMPLE_VOICES,
   onVoiceChange: fn(),
   onBack: fn(),
+  onExit: fn(),
   onReviewGuide: fn(),
   onCreate: fn(),
   onCharge: fn(),

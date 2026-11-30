@@ -7,18 +7,20 @@ export interface ScenarioScreenProps {
   /** 생성된 시나리오 글. 없으면 스켈레톤(생성 중) */
   scenario?: string;
   onBack?: () => void;
+  /** 만들기를 멈추고 홈으로 (지금까지 한 단계는 저장돼 있어 홈에서 이어 할 수 있다) */
+  onExit?: () => void;
   onShootingGuide?: () => void;
   onStoryboard?: () => void;
 }
 
 /** 안1-4 시나리오 글 (3/8) */
-export function ScenarioScreen({ hookType, scenario, onBack, onShootingGuide, onStoryboard }: ScenarioScreenProps) {
+export function ScenarioScreen({ hookType, scenario, onBack, onExit, onShootingGuide, onStoryboard }: ScenarioScreenProps) {
   const description = HOOK_TYPES.find((h) => h.type === hookType)?.description;
   const isReady = Boolean(scenario);
 
   return (
     <MobileScreen
-      header={<FlowHeader title="시나리오 글" step={3} onBack={onBack} />}
+      header={<FlowHeader title="시나리오 글" step={3} onBack={onBack} onExit={onExit} />}
       footerSummary={<span>시안은 무료로 미리 볼 수 있어요</span>}
       footer={
         <>

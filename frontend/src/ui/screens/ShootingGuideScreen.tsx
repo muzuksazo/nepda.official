@@ -17,14 +17,16 @@ export interface GuideScene {
 export interface ShootingGuideScreenProps {
   scenes?: GuideScene[];
   onBack?: () => void;
+  /** 만들기를 멈추고 홈으로 (지금까지 한 단계는 저장돼 있어 홈에서 이어 할 수 있다) */
+  onExit?: () => void;
   onUpload?: () => void;
 }
 
 /** 안1-6 촬영 가이드 (5/8) */
-export function ShootingGuideScreen({ scenes = [{}, {}, {}, {}], onBack, onUpload }: ShootingGuideScreenProps) {
+export function ShootingGuideScreen({ scenes = [{}, {}, {}, {}], onBack, onExit, onUpload }: ShootingGuideScreenProps) {
   return (
     <MobileScreen
-      header={<FlowHeader title="촬영 가이드" step={5} onBack={onBack} />}
+      header={<FlowHeader title="촬영 가이드" step={5} onBack={onBack} onExit={onExit} />}
       footer={<Button label="찍은 영상 올리기" isBlock onClick={onUpload} />}
     >
       <ScreenTitle title="이대로만 찍어요" description="훅까지 합쳐 30초 안팎이에요." />
