@@ -360,6 +360,36 @@ function setStorageFlag(key: string, value: string): void {
   }
 }
 
+/** 만들기 흐름의 화면 순서. "이어 하기"가 돌아갈 수 있는 단계들 */
+const RESUMABLE_STEPS = ['product', 'hook', 'scenario', 'storyboard', 'guide', 'upload'] as const;
+type ResumableStep = (typeof RESUMABLE_STEPS)[number];
+interface FurthestStep {
+  step: ResumableStep;
+  hookType: HookType;
+}
+
+function stepRank(step: string | null | undefined): number {
+  return step ? (RESUMABLE_STEPS as readonly string[]).indexOf(step) : -1;
+}
+
+const furthestStepKey = (projectId: string) => `napda:furthest-step:${projectId}`;
+
+function readFurthestStep(projectId: string): FurthestStep | null {
+  try {
+    const raw = getStorageFlag(furthestStepKey(projectId));
+    const parsed = raw ? (JSON.parse(raw) as Partial<FurthestStep>) : null;
+    if (!parsed || stepRank(parsed.step) < 0) return null;
+    const hookType: HookType = parsed.hookType === 'B' || parsed.hookType === 'C' ? parsed.hookType : 'A';
+    return { step: parsed.step as ResumableStep, hookType };
+  } catch {
+    return null;
+  }
+}
+
+function writeFurthestStep(projectId: string, value: FurthestStep): void {
+  setStorageFlag(furthestStepKey(projectId), JSON.stringify(value));
+}
+
 type ChargeFrom = 'home' | 'profile' | 'upload' | 'creditHistory';
 type CreationStep =
   | 'product'
@@ -584,6 +614,24 @@ export function App() {
   useEffect(() => {
     creationStepRef.current = creationStep;
   }, [creationStep]);
+
+  // 지금 열려 있는 프로젝트. 늦게 끝난 생성 요청이 다른 프로젝트 화면에 결과를 넣지 않게 비교한다
+  const projectIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    projectIdRef.current = projectId;
+  }, [projectId]);
+  // 아직 끝나지 않은 시나리오(프로젝트 id)·시안(프로젝트 id:시나리오 id) 요청
+  const pendingScenarioRef = useRef<string | null>(null);
+  const pendingStoryboardRef = useRef<string | null>(null);
+
+  // 프로젝트마다 가장 멀리 간 단계를 기억한다. 만드는 중(시나리오·시안)에 나가면 서버엔 아직 결과가 없어
+  // 서버 상태만 보면 앞 단계로 돌아가므로, "이어 하기"는 이 기록과 서버 상태 중 더 먼 쪽으로 간다
+  useEffect(() => {
+    if (!projectId || !creationStep || stepRank(creationStep) < 0) return;
+    if (stepRank(creationStep) > stepRank(readFurthestStep(projectId)?.step)) {
+      writeFurthestStep(projectId, { step: creationStep as ResumableStep, hookType });
+    }
+  }, [projectId, creationStep, hookType]);
 
   // 영상 올리기·만드는 중 화면에 들어설 때 고른 유형의 예상 시간을 받아 온다. 실패하면 화면의 기본 문구를 그대로 쓴다
   useEffect(() => {
@@ -1206,14 +1254,81 @@ export function App() {
           pollRenderCompletion(pid, proj.product.name);
           return;
         }
-        if (proj.filming_guide?.shots?.length) {
+        const fromServer: ResumableStep = proj.filming_guide?.shots?.length
+          ? 'upload'
+          : proj.status === 'STORYBOARD_READY' && selScn?.storyboard_frames?.length
+            ? 'storyboard'
+            : selScn
+              ? 'scenario'
+              : 'hook';
+        const furthest = readFurthestStep(pid);
+        if (!furthest || stepRank(furthest.step) <= stepRank(fromServer)) {
+          setCreationStep(fromServer);
+          return;
+        }
+        // 서버에 아직 결과가 없는 단계까지 갔었다(만드는 중에 나감): 그 화면으로 돌아가 결과를 기다린다
+        if (furthest.step === 'upload') {
+          // 촬영 가이드 없이 "바로 영상 올리기"로 갔었다
+          setSkippedDrafts(true);
           setCreationStep('upload');
-        } else if (proj.status === 'STORYBOARD_READY' && selScn?.storyboard_frames?.length) {
-          setCreationStep('storyboard');
-        } else if (selScn) {
+          return;
+        }
+        if (!selScn) {
+          // 시나리오를 쓰는 중이었다
+          setHookType(furthest.hookType);
+          setSkippedDrafts(false);
           setCreationStep('scenario');
-        } else {
-          setCreationStep('hook');
+          if (pendingScenarioRef.current !== pid) {
+            void waitForNewScenario(pid, furthest.hookType, knownScenarioIdsRef.current).then((found) => {
+              if (projectIdRef.current !== pid) return;
+              if (found) {
+                knownScenarioIdsRef.current.add(found.scenario_id);
+                setScenarioId(found.scenario_id);
+                setScenarioText(formatScenarioText(found));
+                setHookHeadline(hookHeadlineOf(found));
+              } else {
+                setScenarioText('시나리오를 받지 못했어요. 이전으로 돌아가 유형을 다시 골라 주세요.');
+              }
+            });
+          }
+          return;
+        }
+        if (furthest.step === 'storyboard') {
+          // 시안을 그리는 중이었다
+          setCreationStep('storyboard');
+          if (selScn.storyboard_frames?.length) return;
+          setStoryboardLoading(true);
+          if (pendingStoryboardRef.current !== `${pid}:${selScn.scenario_id}`) {
+            void waitForStoryboardFrames(pid, selScn.scenario_id).then((frames) => {
+              if (projectIdRef.current !== pid) return;
+              setStoryboardLoading(false);
+              if (frames) setStoryboardScenes(frames);
+              else setStoryboardError('시안을 아직 받지 못했어요. 다시 시도해 주세요.');
+            });
+          }
+          return;
+        }
+        if (furthest.step !== 'guide') {
+          setCreationStep(fromServer);
+          return;
+        }
+        // 촬영 가이드를 받는 중이었다: 가이드는 시나리오로 바로(무료로) 만들어져 다시 받는다
+        setCreationStep('guide');
+        try {
+          await selectScenarioV1ProjectsProjectIdScenariosScenarioIdSelectPost(pid, selScn.scenario_id);
+          const guide = await createFilmingGuideV1ProjectsProjectIdFilmingGuidePost(pid, {
+            scenario_id: selScn.scenario_id,
+          });
+          if (guide.status === 200 && projectIdRef.current === pid) {
+            setGuideScenes(
+              guide.data.shots.map((sh) => ({
+                instruction: `${sh.title} — ${sh.framing_tip}`,
+                duration: `${sh.duration_sec}초`,
+              })),
+            );
+          }
+        } catch {
+          // 가이드 화면의 기본 틀을 그대로 둔다
         }
       } catch {
         setInfoSheet({
@@ -1283,9 +1398,15 @@ export function App() {
       setStoryboardError(null);
       setCreationStep('scenario');
       if (!projectId) return;
+      const pid = projectId;
+      // 유형을 새로 골랐으니 "가장 멀리 간 단계"도 이 유형의 시나리오부터 다시 센다
+      writeFurthestStep(pid, { step: 'scenario', hookType: primary });
+      // 쓰는 중에 X로 나갔다 다시 들어와도 이 요청의 결과를 이어 받는다. 그사이 다른 프로젝트를 열었으면 버린다
+      pendingScenarioRef.current = pid;
+      const isStillHere = () => projectIdRef.current === pid;
       try {
         const ab = readScenarioAbOverride();
-        const res = await generateScenariosV1ProjectsProjectIdScenariosPost(projectId, {
+        const res = await generateScenariosV1ProjectsProjectIdScenariosPost(pid, {
           types: [primary] as GenerateScenariosRequest['types'],
           ...(ab.provider ? { provider: ab.provider } : {}),
           ...(ab.model ? { model: ab.model } : {}),
@@ -1296,6 +1417,7 @@ export function App() {
             [...res.data.scenarios].reverse().find((s) => s.type === primary) ??
             res.data.scenarios[res.data.scenarios.length - 1];
           res.data.scenarios.forEach((s) => knownScenarioIdsRef.current.add(s.scenario_id));
+          if (!isStillHere()) return;
           setScenarioId(matched.scenario_id);
           setScenarioText(formatScenarioText(matched));
           setHookHeadline(hookHeadlineOf(matched));
@@ -1304,20 +1426,24 @@ export function App() {
         // 프록시가 연결만 끊은 경우 서버는 시나리오를 끝까지 써서 저장한다.
         // 이 요청 전에 없던 시나리오가 붙을 때까지 프로젝트를 다시 읽는다.
         if (isProxyTimeoutError(err)) {
-          const recovered = await waitForNewScenario(projectId, primary, knownScenarioIdsRef.current);
+          const recovered = await waitForNewScenario(pid, primary, knownScenarioIdsRef.current);
           if (recovered) {
             knownScenarioIdsRef.current.add(recovered.scenario_id);
+            if (!isStillHere()) return;
             setScenarioId(recovered.scenario_id);
             setScenarioText(formatScenarioText(recovered));
             setHookHeadline(hookHeadlineOf(recovered));
             return;
           }
         }
+        if (!isStillHere()) return;
         setScenarioText(
           err instanceof Error
             ? `시나리오 생성 중 문제가 생겼어요: ${err.message}`
             : '시나리오 생성 중 문제가 생겼어요.',
         );
+      } finally {
+        if (pendingScenarioRef.current === pid) pendingScenarioRef.current = null;
       }
     },
     [hookType, projectId, scenarioId, skippedDrafts],
@@ -1334,19 +1460,22 @@ export function App() {
         setStoryboardError('시나리오를 먼저 불러와 주세요.');
         return;
       }
+      const pid = projectId;
+      const sid = scenarioId;
+      // 그리는 중에 X로 나갔다 다시 들어와도 이 요청의 결과를 이어 받는다. 그사이 다른 프로젝트를 열었으면 버린다
+      const pendingKey = `${pid}:${sid}`;
+      pendingStoryboardRef.current = pendingKey;
+      const isStillHere = () => projectIdRef.current === pid;
       setStoryboardLoading(true);
       setStoryboardError(null);
       if (force) {
         setStoryboardScenes(undefined);
       }
       try {
-        const res = await generateStoryboardV1ProjectsProjectIdScenariosScenarioIdStoryboardPost(
-          projectId,
-          scenarioId,
-          {
-            visual_style: hookType === 'B' ? 'blender_3d_cutaway' : 'blender_clay_diorama',
-          },
-        );
+        const res = await generateStoryboardV1ProjectsProjectIdScenariosScenarioIdStoryboardPost(pid, sid, {
+          visual_style: hookType === 'B' ? 'blender_3d_cutaway' : 'blender_clay_diorama',
+        });
+        if (!isStillHere()) return;
         if (res.status === 200 && res.data.frames.length > 0) {
           setStoryboardScenes(
             res.data.frames.map((f) => ({
@@ -1361,7 +1490,8 @@ export function App() {
         // 생성이 프록시 제한(약 120초)을 넘으면 연결만 끊기고(HTTP 502/504) 서버는 계속 그린다.
         // 이때는 오류로 바꾸지 않고, 프로젝트를 다시 읽어 그림이 붙을 때까지 기다린다.
         if (isProxyTimeoutError(err)) {
-          const frames = await waitForStoryboardFrames(projectId, scenarioId);
+          const frames = await waitForStoryboardFrames(pid, sid);
+          if (!isStillHere()) return;
           if (frames) {
             setStoryboardScenes(frames);
             return;
@@ -1369,13 +1499,15 @@ export function App() {
           setStoryboardError('그림을 그리는 데 시간이 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.');
           return;
         }
+        if (!isStillHere()) return;
         setStoryboardError(
           err instanceof Error
             ? err.message
             : '시안을 불러오는 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
         );
       } finally {
-        setStoryboardLoading(false);
+        if (pendingStoryboardRef.current === pendingKey) pendingStoryboardRef.current = null;
+        if (isStillHere()) setStoryboardLoading(false);
       }
     },
     [hookType, projectId, scenarioId, storyboardScenes],
