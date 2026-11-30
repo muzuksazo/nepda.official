@@ -1688,6 +1688,15 @@ textarea.n-input {
   color: var(--text-3);
 }
 
+/* 나가기(X)가 있으면 오른쪽 여백을 버튼 안쪽 여백만큼 줄여 아이콘 끝을 20px 선에 맞춘다 */
+.n-flow-header--exit {
+  padding-right: 8px;
+}
+
+.n-flow-header--exit .n-flow-header__step {
+  margin-right: 4px;
+}
+
 .n-flow-header__step b {
   color: var(--text);
 }
