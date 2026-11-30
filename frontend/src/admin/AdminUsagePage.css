@@ -159,6 +159,14 @@
   font-weight: 700;
 }
 
+.napda-admin-note {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.75;
+}
+
 .napda-admin-table-wrap {
   overflow-x: auto;
 }
