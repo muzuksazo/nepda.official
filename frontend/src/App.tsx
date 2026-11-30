@@ -279,9 +279,16 @@ function splitProjects(projects: ProjectSummary[]): {
 /**
  * 영상 올리기 화면에서 고르는 나레이션 목소리 (Inworld TTS voice id + 예시 음성 주소).
  * 비어 있으면 목소리 줄을 숨기고 voice_id 없이 보내 서버 기본 목소리로 만든다.
- * TODO: 실제로 쓸 Inworld 목소리 id와 예시 음성 파일이 정해지면 채운다.
+ * id 는 서버의 Inworld 워크스페이스(crafty-mocha-3599)에 있는 목소리여야 한다 (INWORLD_VOICE_IDS 와 같은 목록).
+ * 화면에는 실명 대신 가명을 보인다. 추천 = 서버 기본 목소리(INWORLD_VOICE_ID).
+ * TODO: 목소리마다 느낌 한 줄(description)과 예시 음성(sampleUrl)이 정해지면 채운다.
  */
-const NARRATION_VOICES: readonly TtsVoice[] = [];
+const NARRATION_VOICES: readonly TtsVoice[] = [
+  { id: 'crafty-mocha-3599__gangsangyun', name: '하람', description: '광고 나레이션 목소리', isRecommended: true },
+  { id: 'crafty-mocha-3599__yunyeowon', name: '이안', description: '광고 나레이션 목소리' },
+  { id: 'crafty-mocha-3599__isiu', name: '해솔', description: '광고 나레이션 목소리' },
+  { id: 'crafty-mocha-3599__heohyejeong', name: '다온', description: '광고 나레이션 목소리' },
+];
 
 function parseFactsFromIntro(name: string, intro: string): string[] {
   const raw = intro
