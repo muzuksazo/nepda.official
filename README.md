@@ -22,7 +22,7 @@
 | [git.md](./git.md) | 브랜치·커밋·PR 규칙, GitHub Actions CI/CD, 40개 PR 기반 협업 및 머지 충돌 수습 사례 |
 | [prompts/README.md](./prompts/README.md) | 프롬프트 인벤토리 및 `v1 → v2 → v3` 변천·실측 KPI ([Track A](./prompts/track-a-hook-orchestrator.md) · [본편/엔드카드](./prompts/body-commercial-arc.md) · [B/C/썸네일](./prompts/track-b-c-and-thumbnail.md)) |
 | [docs/위임로그/윤여원.md](./docs/위임로그/윤여원.md) | 윤여원 11/25~11/30 AI 위임 로그 (Auth/Billing/Infra · E2E QA · R2 SQLite · Track A 최적화 · Admin 단가/지연 · 생성 시간 실측·SEO · 광고 영상) |
-| [docs/위임로그/이시우.md](./docs/위임로그/이시우.md) | 이시우 11/23~11/30 AI 위임 로그, 날짜별 (Track B 작업자 · bridge-dev 공통 환경 · hookpipe A·B·C 통합 · Modal 자체 호스팅 FLUX·MiniMax · 자막·본편 이어받기 · 제작 나가기·이어 하기 · 목소리 선택·미리 듣기) |
+| [docs/위임로그/이시우.md](./docs/위임로그/이시우.md) | 이시우 11/25~11/30 AI 위임 로그, 날짜별 (Track B 작업자 · bridge-dev 공통 환경 · hookpipe A·B·C 통합 · Modal 자체 호스팅 FLUX·MiniMax · 자막·본편 이어받기 · 제작 나가기·이어 하기 · 목소리 선택·미리 듣기) |
 | [docs/위임로그/강상윤.md](./docs/위임로그/강상윤.md) | 강상윤 11/24~11/30 AI 위임 로그, 날짜별 (Track C 작업자 · Blender 블록아웃 · C 콘티 실사화 · C안 E2E · 프론트 잔버그) |
 | [docs/위임로그/진원용.md](./docs/위임로그/진원용.md) | 진원용 11/25~11/30 AI 위임 로그, 날짜별 (`DESIGN.md` · Storybook UI · 냅다곰 이미지 · 홈 + 버튼 · 애니메이션 · 나레이션 목소리 카드) |
 | [docs/위임로그/허혜정.md](./docs/위임로그/허혜정.md) | 허혜정 11/11~11/30 개인 로그, 날짜별 (마케팅) |
