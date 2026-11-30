@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import {
   Button,
-  ChoiceChips,
   FilePicker,
   FlowHeader,
   MobileScreen,
   ScreenTitle,
   TextField,
 } from '../components';
-import { PRODUCT_CATEGORIES } from './flowData';
 
 export interface ProductInfo {
   name: string;
   intro: string;
-  category: string | null;
   photo: File | null;
 }
 
@@ -34,7 +31,6 @@ export function ProductInfoScreen({
 }: ProductInfoScreenProps) {
   const [name, setName] = useState(initialValue?.name ?? '');
   const [intro, setIntro] = useState(initialValue?.intro ?? '');
-  const [category, setCategory] = useState<string | null>(initialValue?.category ?? null);
   const [photo, setPhoto] = useState<File | null>(initialValue?.photo ?? null);
 
   return (
@@ -45,7 +41,7 @@ export function ProductInfoScreen({
           label="다음"
           isBlock
           isDisabled={!name.trim()}
-          onClick={() => onNext?.({ name, intro, category, photo })}
+          onClick={() => onNext?.({ name, intro, photo })}
         />
       }
     >
@@ -60,7 +56,6 @@ export function ProductInfoScreen({
         isMultiline
         isOptional
       />
-      <ChoiceChips label="카테고리" options={PRODUCT_CATEGORIES} value={category} onChange={setCategory} />
       {showPhotoUpload ? (
         <FilePicker
           label="제품 사진"

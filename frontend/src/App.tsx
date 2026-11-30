@@ -274,12 +274,6 @@ function splitProjects(projects: ProjectSummary[]): {
   return { inProgress, completed };
 }
 
-function mapCategoryToApi(category: string | null): ProductInputCategory {
-  if (category === '주방') return ProductInputCategory.kitchen;
-  if (category === '문구') return ProductInputCategory.stationery;
-  return ProductInputCategory.living;
-}
-
 function parseFactsFromIntro(name: string, intro: string): string[] {
   const raw = intro
     .split(/[\n.,!?]+/)
@@ -1087,7 +1081,8 @@ export function App() {
       const res = await createProjectV1ProjectsPost({
         product: {
           name: info.name.trim(),
-          category: mapCategoryToApi(info.category),
+          // 화면에서 카테고리를 묻지 않는다. API가 값을 요구해 기본값(생활)을 보낸다.
+          category: ProductInputCategory.living,
           verified_facts: parseFactsFromIntro(info.name, info.intro),
         },
         selected_types: [hookType],

@@ -517,7 +517,7 @@ export const SignupNicknameEmpty: Story = {
 
 export const ProductInfo: Story = {
   name: '안1-2 제품 정보',
-  render: () => <ProductInfoScreen initialValue={{ category: '주방' }} onBack={fn()} onNext={fn()} />,
+  render: () => <ProductInfoScreen onBack={fn()} onNext={fn()} />,
 };
 
 export const HookType: Story = {

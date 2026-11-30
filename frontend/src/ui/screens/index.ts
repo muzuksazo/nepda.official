@@ -15,7 +15,7 @@ export type { GeneratingScreenProps } from './GeneratingScreen';
 export { HomeScreen } from './HomeScreen';
 export type { CompletedProject, HomeScreenProps, InProgressProject } from './HomeScreen';
 export { HookTypeScreen } from './HookTypeScreen';
-export { HOOK_TYPES, PRODUCT_CATEGORIES } from './flowData';
+export { HOOK_TYPES } from './flowData';
 export type { HookType } from './flowData';
 export { NotificationsScreen } from './NotificationsScreen';
 export type { AppNotification, NotificationKind, NotificationsScreenProps } from './NotificationsScreen';
