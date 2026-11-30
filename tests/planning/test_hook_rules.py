@@ -9,6 +9,23 @@ from tests.support.tempdirs import temporary_directory
 
 
 class TestGateAOrthogonalGuard(GateAOrthogonalGuardCase):
+    def test_string_usp_is_reported_as_violation_instead_of_crashing(self) -> None:
+        with temporary_directory() as td:
+            fp = self._base_facts(td)
+            spec = self._base_spec(
+                td,
+                "A_bgrade_reversal",
+                [
+                    {"start": 0.0, "end": 8.5, "text": "전국 원룸 욕실 해수면 상승"},
+                    {"start": 9.3, "end": 16.0, "text": "단 한 집만 사막처럼 말라 있었다"},
+                ],
+                taboo=["스펀지"],
+            )
+            spec["usps"] = ["3초 만에 물기 순삭"]
+            checks, _ = ad_gate_a_lint.run_lint(spec, fp)
+            c7_errs = [e for i, _, e in checks if i == 7][0]
+            self.assertTrue(any("lacks verified fact_id" in msg for msg in c7_errs), c7_errs)
+
     def test_gate_a_blocks_c_disguised_a_and_b_and_accepts_orthogonal(self) -> None:
         with temporary_directory() as td:
             fp = self._base_facts(td)

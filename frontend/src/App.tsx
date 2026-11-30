@@ -42,6 +42,7 @@ import { openPaddleCheckout } from './billing';
 import { NapdaProvider, type ThemeSetting } from './ui/NapdaProvider';
 import {
   formatThumbnailHeadline,
+  THUMBNAIL_CAPTION_MAX,
   InfoSheet,
   type AgreementDoc,
   type BannerItem,
@@ -291,15 +292,38 @@ function parseFactsFromIntro(name: string, intro: string): string[] {
   return [`${name.trim()} 핵심 특징`];
 }
 
+/** 시나리오 화면 글: 장면마다 실제로 읽히는 나레이션(TTS 대사)을 보여 준다. 대사가 없는 장면만 자막·장면 설명으로. */
 function formatScenarioText(scn: ScenarioItem): string {
-  const lines = scn.beats.map((b) => {
-    const body = (b.caption || b.narration || b.visual || '')
+  const clean = (text: string | null | undefined) =>
+    (text || '')
       .replace(/\\n|\n/g, ' ')
       .replace(/\*\*/g, '')
       .trim();
-    return `${b.order}. ${body} (${b.duration_sec}초)`;
+  const lines = scn.beats.map((b) => {
+    const narration = clean(b.narration);
+    if (narration) {
+      return `${b.order}. "${narration}" (${b.duration_sec}초)`;
+    }
+    const silent = clean(b.caption) || clean(b.visual);
+    return `${b.order}. (대사 없음${silent ? ` · ${silent}` : ''}) (${b.duration_sec}초)`;
   });
   return [`[${scn.hook_title}]`, ...lines].join('\n');
+}
+
+/** 썸네일 글자 기본값: 훅의 첫 자막(없으면 첫 나레이션). 썸네일은 제품이 아니라 훅을 보여 주는 자리다 */
+function hookHeadlineOf(scn: ScenarioItem): string {
+  const beats = [...scn.beats].sort((a, b) => a.order - b.order);
+  for (const field of ['caption', 'narration'] as const) {
+    for (const b of beats) {
+      const text = (b[field] || '')
+        .replace(/\\n|\n/g, ' ')
+        .replace(/\*\*/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (text) return [...text].slice(0, THUMBNAIL_CAPTION_MAX).join('');
+    }
+  }
+  return '';
 }
 
 function triggerFileDownload(url: string, filename: string): void {
@@ -381,11 +405,100 @@ interface ChargeFlowState {
   hasPaymentError: boolean;
 }
 
+/** 프록시가 긴 생성 요청을 끊었을 때(서버는 계속 작업 중)인지 본다. */
+function isProxyTimeoutError(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return status === 502 || status === 504;
+}
+
+const STORYBOARD_RECOVERY_INTERVAL_MS = 5000;
+const STORYBOARD_RECOVERY_LIMIT_MS = 5 * 60 * 1000;
+
+/** 끊긴 생성 요청 뒤에 서버에 새로 붙은(이미 본 적 없는) 시나리오를 기다린다. 끝내 없으면 null. */
+async function waitForNewScenario(
+  projectId: string,
+  type: HookType,
+  knownIds: ReadonlySet<string>,
+  limitMs: number = STORYBOARD_RECOVERY_LIMIT_MS,
+) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < limitMs) {
+    await new Promise((resolve) => window.setTimeout(resolve, STORYBOARD_RECOVERY_INTERVAL_MS));
+    try {
+      const res = await getProjectV1ProjectsProjectIdGet(projectId);
+      if (res.status === 200) {
+        const fresh = (res.data.scenarios ?? []).filter((s) => s.type === type && !knownIds.has(s.scenario_id));
+        if (fresh.length > 0) return fresh[fresh.length - 1];
+      }
+    } catch {
+      // 잠깐의 네트워크 오류는 넘기고 계속 묻는다.
+    }
+  }
+  return null;
+}
+
+/** 서버에 그림 콘티가 붙을 때까지 프로젝트를 다시 읽는다. 끝내 안 붙으면 null. */
+async function waitForStoryboardFrames(
+  projectId: string,
+  scenarioId: string,
+  limitMs: number = STORYBOARD_RECOVERY_LIMIT_MS,
+): Promise<StoryboardScene[] | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < limitMs) {
+    await new Promise((resolve) => window.setTimeout(resolve, STORYBOARD_RECOVERY_INTERVAL_MS));
+    try {
+      const res = await getProjectV1ProjectsProjectIdGet(projectId);
+      if (res.status === 200) {
+        const frames = res.data.scenarios?.find((s) => s.scenario_id === scenarioId)?.storyboard_frames ?? [];
+        if (frames.length > 0) {
+          return frames.map((f) => ({ imageUrl: f.image_url ?? undefined, caption: f.caption }));
+        }
+      }
+    } catch {
+      // 잠깐의 네트워크 오류는 넘기고 계속 묻는다.
+    }
+  }
+  return null;
+}
+
+/** 렌더 완료를 묻는 시간: 처음 5분은 자주, 30분이 지나면 묻기를 멈춘다 (pollRenderCompletion) */
+const RENDER_POLL_FAST_MS = 5 * 60 * 1000;
+const RENDER_POLL_LIMIT_MS = 30 * 60 * 1000;
+
+/**
+ * 서버가 알려 주는 렌더 단계 → 화면의 단계 번호(0 훅 영상 뽑기 · 1 본편에 이어 붙이기).
+ * 훅 파이프라인은 UPLOADS → HOOK → HOOK:* → BODY 를, 옛 경로는 ANALYZING/PLANNING/LINTING/GENERATING → ASSEMBLING 을 보낸다.
+ */
+function renderStageIndex(stageKey: string): number | null {
+  if (stageKey === 'BODY' || stageKey === 'ASSEMBLING') return 1;
+  if (
+    stageKey === 'UPLOADS' ||
+    stageKey === 'HOOK' ||
+    stageKey.startsWith('HOOK:') ||
+    stageKey === 'GENERATING' ||
+    stageKey === 'LINTING' ||
+    stageKey === 'ANALYZING' ||
+    stageKey === 'PLANNING'
+  ) {
+    return 0;
+  }
+  return null;
+}
+
+/** 서버 작업의 시작 시각(ISO) → ms. 못 읽으면 undefined. */
+function parseStartedAt(iso: unknown): number | undefined {
+  if (typeof iso !== 'string') return undefined;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
 interface GeneratingJobState {
   status: 'queued' | 'running' | 'done' | 'failed' | 'canceled';
-  progress: number;
+  /** 서버는 진행률을 주지 않는다. 다 됐을 때(100)만 채운다. 어림값을 지어내지 않는다. */
+  progress?: number;
   stageIndex: number;
-  remainingSeconds?: number;
+  /** 만들기를 시작한 시각(ms). 화면은 남은 시간 대신 지난 시간을 보여 준다. */
+  startedAt?: number;
   failure?: { kind: 'temporary' | 'video'; detail?: string };
   refundedCredits?: number;
 }
@@ -426,6 +539,7 @@ export function App() {
   // 이번에 막 렌더가 끝난 프로젝트. 썸네일 화면에 처음 오면 탐색에 자동으로 올린다(한 번만)
   const freshRenderIdsRef = useRef<Set<string>>(new Set());
   const [publishedCaption, setPublishedCaption] = useState<string>('');
+  const [hookHeadline, setHookHeadline] = useState<string>('');
 
   // 8-step creation flow state
   const [creationStep, setCreationStep] = useState<CreationStep | null>(null);
@@ -438,12 +552,20 @@ export function App() {
   const [scenarioText, setScenarioText] = useState<string | undefined>(undefined);
   const [storyboardScenes, setStoryboardScenes] = useState<StoryboardScene[] | undefined>(undefined);
   const [storyboardLoading, setStoryboardLoading] = useState(false);
+  /** 표지를 붙인 시안·글자(프로젝트별). 같은 것을 두 번 붙이지 않으려고 기억한다. */
+  const appliedCoverKeyRef = useRef<string | null>(null);
+  const [isApplyingCover, setIsApplyingCover] = useState(false);
+  /** 내 영상 카드의 재생으로 7/8 에 들어왔다: 바로 재생하고, 뒤로 가면 내 영상으로 돌아간다 */
+  const [reviewFromPlay, setReviewFromPlay] = useState(false);
+  /** 이번 세션에서 이미 본 시나리오 ID. 끊긴 생성 요청 뒤에 새로 붙은 시나리오를 가려내는 데 쓴다. */
+  const knownScenarioIdsRef = useRef<Set<string>>(new Set());
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
   const [guideScenes, setGuideScenes] = useState<GuideScene[] | undefined>(undefined);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [narrationVoiceId, setNarrationVoiceId] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | undefined>(undefined);
   const [videoDownloadUrl, setVideoDownloadUrl] = useState<string | undefined>(undefined);
+  const [videoDurationSec, setVideoDurationSec] = useState<number | undefined>(undefined);
   const [deliverableThumb, setDeliverableThumb] = useState<DeliverableThumbnailState | null>(null);
   const [aiDisclosureGuide, setAiDisclosureGuide] = useState<string | undefined>(undefined);
   const [isDownloadingThumb, setIsDownloadingThumb] = useState(false);
@@ -695,6 +817,7 @@ export function App() {
     if (data.video?.stream_url) {
       setVideoUrl(data.video.stream_url);
       setVideoDownloadUrl(data.video.download_url ?? data.video.stream_url);
+      setVideoDurationSec(typeof data.video.duration_sec === 'number' ? data.video.duration_sec : undefined);
     }
     if (data.ai_disclosure?.instagram_guide) {
       setAiDisclosureGuide(data.ai_disclosure.instagram_guide);
@@ -774,6 +897,7 @@ export function App() {
     setSkippedDrafts(false);
     setScenarioId(null);
     setScenarioText(undefined);
+    setHookHeadline('');
     setStoryboardScenes(undefined);
     setStoryboardLoading(false);
     setStoryboardError(null);
@@ -781,6 +905,7 @@ export function App() {
     setUploadFiles([]);
     setVideoUrl(undefined);
     setVideoDownloadUrl(undefined);
+    setVideoDurationSec(undefined);
     setDeliverableThumb(null);
     setAiDisclosureGuide(undefined);
     setThumbError(null);
@@ -797,7 +922,13 @@ export function App() {
       };
 
       const run = async () => {
-        for (let attempt = 0; attempt < 180; attempt += 1) {
+        // 서버가 "만드는 중"이라고 하는 동안은 계속 기다린다. 실패 화면은 서버가 FAILED 라고 할 때만.
+        // 시간을 정해 두고 실패로 바꾸면, Gemini 경로처럼 오래 걸리는 렌더가 서버에선 도는데
+        // 화면만 "본편에 이어 붙이기에서 멈췄어요"가 됐다(2026-11-28).
+        // 처음 5분은 1.5초마다, 그 뒤는 서버 부담을 줄이려 5초마다 묻는다.
+        // 30분이 지나면 묻기만 멈추고 화면은 "만드는 중"으로 둔다(완성되면 홈의 내 영상에 뜬다).
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < RENDER_POLL_LIMIT_MS) {
           if (cancelled) return;
           try {
             const projRes = await getProjectV1ProjectsProjectIdGet(pid);
@@ -826,7 +957,6 @@ export function App() {
                     status: 'done',
                     progress: 100,
                     stageIndex: 2,
-                    remainingSeconds: 0,
                   });
                   void queryClient.invalidateQueries({
                     queryKey: getListProjectsV1ProjectsGetQueryKey(),
@@ -849,16 +979,15 @@ export function App() {
               if (proj.status === 'FAILED' || jobObj?.status === 'FAILED') {
                 const refunded =
                   typeof jobObj?.refunded_credits === 'number' ? jobObj.refunded_credits : 0;
-                setGenJob({
+                setGenJob((prev) => ({
                   status: 'failed',
-                  progress: 42,
-                  stageIndex: 0,
+                  stageIndex: prev?.stageIndex ?? 0,
                   failure: {
                     kind: 'temporary',
                     detail: jobObj?.error || '영상 합성 중 오류가 발생했어요.',
                   },
                   refundedCredits: refunded > 0 ? refunded : undefined,
-                });
+                }));
                 if (refunded > 0) {
                   appendLedgerEntry({
                     kind: 'refund',
@@ -894,7 +1023,7 @@ export function App() {
                 setIsCancelingRender(false);
                 setGenJob((prev) => ({
                   status: 'canceled',
-                  progress: prev?.progress ?? 30,
+                  progress: undefined,
                   stageIndex: prev?.stageIndex ?? 0,
                   refundedCredits: refunded > 0 ? refunded : undefined,
                 }));
@@ -915,44 +1044,21 @@ export function App() {
                 return;
               }
 
-              if (stageKey === 'ASSEMBLING') {
-                setGenJob({
+              const nextStage = renderStageIndex(stageKey);
+              if (nextStage !== null) {
+                const serverStartedAt = parseStartedAt((jobObj as { created_at?: unknown } | null)?.created_at);
+                setGenJob((prev) => ({
                   status: 'running',
-                  progress: 78,
-                  stageIndex: 1,
-                  remainingSeconds: 25,
-                });
-              } else if (stageKey === 'GENERATING' || stageKey === 'LINTING') {
-                setGenJob({
-                  status: 'running',
-                  progress: 52,
-                  stageIndex: 0,
-                  remainingSeconds: 50,
-                });
-              } else if (stageKey === 'ANALYZING' || stageKey === 'PLANNING') {
-                setGenJob({
-                  status: 'running',
-                  progress: 28,
-                  stageIndex: 0,
-                  remainingSeconds: 80,
-                });
+                  stageIndex: nextStage,
+                  startedAt: serverStartedAt ?? prev?.startedAt ?? Date.now(),
+                }));
               }
             }
           } catch {
             // Keep polling across transient network errors.
           }
-          await new Promise((resolve) => window.setTimeout(resolve, 1500));
-        }
-        if (!cancelled) {
-          setGenJob({
-            status: 'failed',
-            progress: 78,
-            stageIndex: 1,
-            failure: {
-              kind: 'temporary',
-              detail: '렌더링 확인 시간이 초과되었어요. 잠시 후 다시 확인해 주세요.',
-            },
-          });
+          const waitMs = Date.now() - startedAt < RENDER_POLL_FAST_MS ? 1500 : 5000;
+          await new Promise((resolve) => window.setTimeout(resolve, waitMs));
         }
       };
 
@@ -962,11 +1068,14 @@ export function App() {
   );
 
   const openExistingProject = useCallback(
-    async (pid: string, target: 'continue' | 'download') => {
+    async (pid: string, target: 'continue' | 'download' | 'play') => {
+      // download · play 는 완성 영상이 꼭 있어야 한다. 없으면 이유를 알려 주고 멈춘다.
+      const needsVideo = target !== 'continue';
+      setReviewFromPlay(target === 'play');
       try {
         const res = await getProjectV1ProjectsProjectIdGet(pid);
         if (res.status !== 200) {
-          if (target === 'download') {
+          if (needsVideo) {
             setInfoSheet({
               title: '영상을 불러오지 못했어요',
               description: '프로젝트 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
@@ -986,7 +1095,16 @@ export function App() {
           [pid]: Boolean(proj.is_public),
         }));
         setPublishedCaption(proj.public_caption ?? '');
-        const firstType = (proj.selected_types?.[0] as HookType | undefined) ?? 'A';
+        // 유형은 고른 시나리오의 것을 먼저 따른다. 프로젝트는 유형을 고르기 전에 만들어져
+        // selected_types 가 기본값 A 로 남아 있을 수 있다(탐색 목록도 같은 기준).
+        const reopenedScenario =
+          proj.scenarios?.find((s) => s.scenario_id === proj.selected_scenario_id) ?? proj.scenarios?.[0];
+        (proj.scenarios ?? []).forEach((scn) => knownScenarioIdsRef.current.add(scn.scenario_id));
+        const scenarioType = reopenedScenario?.type;
+        const firstType: HookType =
+          scenarioType === 'A' || scenarioType === 'B' || scenarioType === 'C'
+            ? scenarioType
+            : ((proj.selected_types?.[0] as HookType | undefined) ?? 'A');
         setHookType(firstType);
         setStoryboardError(null);
         setStoryboardLoading(false);
@@ -997,6 +1115,7 @@ export function App() {
         if (selScn) {
           setScenarioId(selScn.scenario_id);
           setScenarioText(formatScenarioText(selScn));
+          setHookHeadline(hookHeadlineOf(selScn));
           setSkippedDrafts(false);
           if (selScn.storyboard_frames && selScn.storyboard_frames.length > 0) {
             setStoryboardScenes(
@@ -1011,6 +1130,7 @@ export function App() {
         } else {
           setScenarioId(null);
           setScenarioText(undefined);
+          setHookHeadline('');
           setStoryboardScenes(undefined);
           setSkippedDrafts(!proj.filming_guide?.shots?.length);
         }
@@ -1026,17 +1146,17 @@ export function App() {
           setGuideScenes(undefined);
         }
 
-        if (proj.status === 'DELIVERABLE_READY' || target === 'download') {
+        if (proj.status === 'DELIVERABLE_READY' || needsVideo) {
           try {
             const deliv = await getDeliverablesV1ProjectsProjectIdDeliverablesGet(pid);
             if (deliv.status === 200 && deliv.data.video?.stream_url) {
               applyDeliverables(deliv.data);
-              setGenJob({ status: 'done', progress: 100, stageIndex: 2, remainingSeconds: 0 });
+              setGenJob({ status: 'done', progress: 100, stageIndex: 2 });
               setCreationStep(target === 'download' ? 'thumbnail' : 'review');
               return;
             }
           } catch (delivErr) {
-            if (target === 'download') {
+            if (needsVideo) {
               const detail =
                 delivErr instanceof NapdaApiError && delivErr.status === 404
                   ? '아직 완성된 영상이 없거나 보관 기간(7일)이 지나 내려받을 수 없어요.'
@@ -1048,7 +1168,7 @@ export function App() {
               return;
             }
           }
-          if (target === 'download') {
+          if (needsVideo) {
             setInfoSheet({
               title: '영상을 불러오지 못했어요',
               description: '아직 완성된 영상이 준비되지 않았어요. 잠시 후 다시 확인해 주세요.',
@@ -1059,7 +1179,7 @@ export function App() {
         if (proj.status === 'RENDERING') {
           activeRenderJobIdRef.current = proj.latest_job_id ?? null;
           setIsCancelingRender(false);
-          setGenJob({ status: 'running', progress: 42, stageIndex: 0, remainingSeconds: 60 });
+          setGenJob({ status: 'running', stageIndex: 0, startedAt: Date.now() });
           setCreationStep('generating');
           pollRenderCompletion(pid, proj.product.name);
           return;
@@ -1115,6 +1235,7 @@ export function App() {
       setHookType(primary);
       setSkippedDrafts(false);
       setScenarioText(undefined);
+      setHookHeadline('');
       setScenarioId(null);
       setStoryboardScenes(undefined);
       setStoryboardError(null);
@@ -1132,10 +1253,24 @@ export function App() {
           const matched =
             [...res.data.scenarios].reverse().find((s) => s.type === primary) ??
             res.data.scenarios[res.data.scenarios.length - 1];
+          res.data.scenarios.forEach((s) => knownScenarioIdsRef.current.add(s.scenario_id));
           setScenarioId(matched.scenario_id);
           setScenarioText(formatScenarioText(matched));
+          setHookHeadline(hookHeadlineOf(matched));
         }
       } catch (err) {
+        // 프록시가 연결만 끊은 경우 서버는 시나리오를 끝까지 써서 저장한다.
+        // 이 요청 전에 없던 시나리오가 붙을 때까지 프로젝트를 다시 읽는다.
+        if (isProxyTimeoutError(err)) {
+          const recovered = await waitForNewScenario(projectId, primary, knownScenarioIdsRef.current);
+          if (recovered) {
+            knownScenarioIdsRef.current.add(recovered.scenario_id);
+            setScenarioId(recovered.scenario_id);
+            setScenarioText(formatScenarioText(recovered));
+            setHookHeadline(hookHeadlineOf(recovered));
+            return;
+          }
+        }
         setScenarioText(
           err instanceof Error
             ? `시나리오 생성 중 문제가 생겼어요: ${err.message}`
@@ -1181,6 +1316,17 @@ export function App() {
           setStoryboardError('그림 콘티를 만들지 못했어요. 다시 시도해 주세요.');
         }
       } catch (err) {
+        // 생성이 프록시 제한(약 120초)을 넘으면 연결만 끊기고(HTTP 502/504) 서버는 계속 그린다.
+        // 이때는 오류로 바꾸지 않고, 프로젝트를 다시 읽어 그림이 붙을 때까지 기다린다.
+        if (isProxyTimeoutError(err)) {
+          const frames = await waitForStoryboardFrames(projectId, scenarioId);
+          if (frames) {
+            setStoryboardScenes(frames);
+            return;
+          }
+          setStoryboardError('그림을 그리는 데 시간이 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
         setStoryboardError(
           err instanceof Error
             ? err.message
@@ -1227,9 +1373,11 @@ export function App() {
       setUploadFiles(files);
       setVideoUrl(undefined);
       setVideoDownloadUrl(undefined);
+      setVideoDurationSec(undefined);
       setDeliverableThumb(null);
       setThumbError(null);
-      setGenJob({ status: 'queued', progress: 8, stageIndex: 0, remainingSeconds: 110 });
+      const renderStartedAt = Date.now();
+      setGenJob({ status: 'queued', stageIndex: 0, startedAt: renderStartedAt });
       setCreationStep('generating');
 
       let failedAsVideoProblem = true;
@@ -1279,7 +1427,7 @@ export function App() {
         if (abortController.signal.aborted) return;
 
         failedAsVideoProblem = false;
-        setGenJob({ status: 'running', progress: 20, stageIndex: 0, remainingSeconds: 90 });
+        setGenJob({ status: 'running', stageIndex: 0, startedAt: renderStartedAt });
 
         const renderRes = await createRenderV1ProjectsProjectIdRendersPost(
           projectId,
@@ -1349,7 +1497,6 @@ export function App() {
         const detail = err instanceof Error ? err.message : '영상 제작 요청 중 오류가 발생했어요.';
         setGenJob({
           status: 'failed',
-          progress: 15,
           stageIndex: 0,
           failure: {
             kind: failedAsVideoProblem ? 'video' : 'temporary',
@@ -1408,14 +1555,12 @@ export function App() {
         activeRenderJobIdRef.current = null;
         setGenJob((prev) => ({
           status: 'canceled',
-          progress: prev?.progress ?? 20,
           stageIndex: prev?.stageIndex ?? 0,
           refundedCredits: refunded > 0 ? refunded : undefined,
         }));
       } else {
         setGenJob((prev) => ({
           status: 'canceled',
-          progress: prev?.progress ?? 10,
           stageIndex: prev?.stageIndex ?? 0,
         }));
       }
@@ -1424,7 +1569,6 @@ export function App() {
     } catch {
       setGenJob((prev) => ({
         status: 'canceled',
-        progress: prev?.progress ?? 20,
         stageIndex: prev?.stageIndex ?? 0,
       }));
     } finally {
@@ -1432,9 +1576,11 @@ export function App() {
     }
   }, [appendLedgerEntry, productInfo.name, projectId, queryClient, walletCredits]);
 
+  // download=false: 글자·시안만 서버에 반영한다 (내 영상 썸네일·영상 앞 표지). PNG 는 내려받지 않는다
   const handleDownloadThumbnail = useCallback(
-    async (templateId: string | null, caption: string) => {
-      if (!projectId) return;
+    async (templateId: string | null, caption: string, download = true): Promise<string | undefined> => {
+      if (!projectId) return undefined;
+      let latestVideoUrl: string | undefined;
       const variant = normalizeFigmaVariant(templateId ?? deliverableThumb?.style);
       const formattedHeadline = formatThumbnailHeadline(
         caption.trim() || productInfo.name || '지금 확인',
@@ -1499,7 +1645,17 @@ export function App() {
         void queryClient.invalidateQueries({
           queryKey: COMMUNITY_VIDEOS_QUERY_KEY,
         });
+        try {
+          const delivRes = await getDeliverablesV1ProjectsProjectIdDeliverablesGet(projectId);
+          if (delivRes.status === 200) {
+            applyDeliverables(delivRes.data);
+            latestVideoUrl = delivRes.data.video?.download_url ?? delivRes.data.video?.stream_url ?? undefined;
+          }
+        } catch {
+          // ignore deliverable refresh failure after thumbnail creation
+        }
 
+        if (!download) return latestVideoUrl;
         const cleanBgUrl = nextCandidateUrls[0] || newImageUrl || deliverableThumb?.imageUrl;
         try {
           await exportThumbnailPng({
@@ -1525,13 +1681,61 @@ export function App() {
       } finally {
         setIsDownloadingThumb(false);
       }
+      return latestVideoUrl;
     },
     [
+      applyDeliverables,
       deliverableThumb,
       productInfo.name,
       projectId,
       queryClient,
     ],
+  );
+
+  /**
+   * 지금 고른 썸네일이 영상 맨 앞 표지로 붙어 있게 한 뒤, 그 영상의 주소를 돌려준다.
+   * 서버가 표지를 붙여 다시 인코딩하는 데 1분쯤 걸리므로 끝날 때까지 기다린다(기다리지 않으면 옛 표지 영상이 내려간다).
+   * 같은 시안·글자로 이미 붙였으면 다시 하지 않는다.
+   */
+  const ensureCoverApplied = useCallback(
+    async (templateId: string | null, caption: string, changed: boolean): Promise<string | undefined> => {
+      const key = `${projectId ?? ''}|${normalizeFigmaVariant(templateId ?? deliverableThumb?.style)}|${caption.trim()}`;
+      if (!changed && appliedCoverKeyRef.current === key) return videoDownloadUrl;
+      setIsApplyingCover(true);
+      try {
+        const url = await handleDownloadThumbnail(templateId, caption, false);
+        if (url) appliedCoverKeyRef.current = key;
+        return url ?? videoDownloadUrl;
+      } finally {
+        setIsApplyingCover(false);
+      }
+    },
+    [deliverableThumb?.style, handleDownloadThumbnail, projectId, videoDownloadUrl],
+  );
+
+  // 내 영상 지우기: 만드는 중인 영상은 서버가 먼저 멈추고(크레딧 환불) 지운다
+  const handleDeleteProjects = useCallback(
+    async (ids: string[]) => {
+      const failed: string[] = [];
+      for (const id of ids) {
+        try {
+          await customFetch<{ status: number }>(`/v1/projects/${id}`, { method: 'DELETE' });
+        } catch (err) {
+          // 이미 지워진 것(404)은 지운 것으로 본다
+          if (!(err instanceof NapdaApiError && err.status === 404)) failed.push(id);
+        }
+      }
+      if (projectId && ids.includes(projectId) && !failed.includes(projectId)) {
+        setProjectId(null);
+      }
+      void queryClient.invalidateQueries({ queryKey: getListProjectsV1ProjectsGetQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: COMMUNITY_VIDEOS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: getGetWalletV1BillingWalletGetQueryKey() });
+      if (failed.length > 0) {
+        window.alert(`영상 ${failed.length}개를 지우지 못했어요. 잠시 후 다시 시도해 주세요.`);
+      }
+    },
+    [projectId, queryClient],
   );
 
   const handleTogglePublish = useCallback(
@@ -2014,6 +2218,7 @@ export function App() {
             setHookType(selected[0] ?? hookType);
             setScenarioId(null);
             setScenarioText(undefined);
+            setHookHeadline('');
             setStoryboardScenes(undefined);
             setStoryboardError(null);
             setGuideScenes(undefined);
@@ -2086,10 +2291,9 @@ export function App() {
       screen = (
         <GeneratingScreen
           status={genJob?.status ?? 'running'}
-          queuePosition={genJob?.status === 'queued' ? 1 : undefined}
           progress={genJob?.progress}
           stageIndex={genJob?.stageIndex ?? 0}
-          remainingSeconds={genJob?.remainingSeconds}
+          startedAt={genJob?.startedAt}
           productName={productInfo.name}
           failure={genJob?.failure}
           refundedCredits={genJob?.refundedCredits}
@@ -2108,7 +2312,10 @@ export function App() {
             setCreationStep(null);
             setActiveTab('home');
           }}
-          onViewVideo={() => setCreationStep('review')}
+          onViewVideo={() => {
+            setReviewFromPlay(false);
+            setCreationStep('review');
+          }}
           onRetry={() => {
             if (uploadFiles.length === 0) {
               setCreationStep('upload');
@@ -2130,8 +2337,16 @@ export function App() {
       screen = (
         <VideoReviewScreen
           videoUrl={videoUrl}
+          autoPlay={reviewFromPlay}
+          durationSec={videoDurationSec}
           onBack={() => {
             renderPollCancelRef.current?.();
+            if (reviewFromPlay) {
+              // 내 영상에서 재생만 보러 온 경우: 제작 단계로 보내지 않고 왔던 곳으로 돌려보낸다
+              setReviewFromPlay(false);
+              setCreationStep(null);
+              return;
+            }
             setCreationStep('upload');
           }}
           onMakeThumbnail={() => {
@@ -2164,7 +2379,7 @@ export function App() {
           badge={deliverableThumb?.badge}
           highlightWord={deliverableThumb?.highlightWord}
           initialTemplateId={deliverableThumb?.style ?? 'invert-box'}
-          initialCaption={publishedCaption || productInfo.name || ''}
+          initialCaption={publishedCaption || hookHeadline || productInfo.name || ''}
           aiDisclosure={aiDisclosureGuide}
           isDownloadingThumbnail={isDownloadingThumb}
           thumbnailError={thumbError}
@@ -2174,13 +2389,25 @@ export function App() {
             void handleTogglePublish(next, caption);
           }}
           onBack={() => setCreationStep('review')}
-          onDownloadVideo={() => {
-            if (videoDownloadUrl) {
-              triggerFileDownload(videoDownloadUrl, 'napda_master.mp4');
-            }
+          isApplyingCover={isApplyingCover}
+          onDownloadVideo={(tplId, caption, changed) => {
+            void (async () => {
+              const url = await ensureCoverApplied(tplId, caption, changed);
+              if (url) triggerFileDownload(url, 'napda_master.mp4');
+            })();
           }}
           onDownloadThumbnail={(tplId, caption) => {
             void handleDownloadThumbnail(tplId, caption);
+          }}
+          onComplete={(tplId, caption, changed) => {
+            // 표지를 붙이는 데 1분쯤 걸린다. 다 붙은 뒤에 넘어가야 내 영상에서 받는 파일이 지금 고른 표지와 같다.
+            void (async () => {
+              await ensureCoverApplied(tplId, caption, changed);
+              setCreationStep(null);
+              setMyTab('completed');
+              setActiveTab('myVideos');
+              void projectsQuery.refetch();
+            })();
           }}
         />
       );
@@ -2296,6 +2523,12 @@ export function App() {
           onDownloadAgain={(id) => {
             void openExistingProject(id, 'download');
           }}
+          onPlay={(id) => {
+            void openExistingProject(id, 'play');
+          }}
+          onDelete={(ids) => {
+            void handleDeleteProjects(ids);
+          }}
           onNavigate={handleNavigate}
         />
       );
@@ -2364,6 +2597,9 @@ export function App() {
           }}
           onDownloadAgain={(id) => {
             void openExistingProject(id, 'download');
+          }}
+          onPlay={(id) => {
+            void openExistingProject(id, 'play');
           }}
           onNavigate={handleNavigate}
           onSeeAllMyVideos={() => {

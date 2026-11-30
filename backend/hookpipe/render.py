@@ -34,6 +34,8 @@ from .captions import build_srt
 from .media import (
     AUDIO_ENCODE_ARGS,
     AUDIO_RATE,
+    OUT_H,
+    OUT_W,
     VIDEO_ENCODE_ARGS,
     MediaError,
     MediaTools,
@@ -124,6 +126,7 @@ class BeatPlan:
     hold: bool = False  # 앞 장면의 마지막 화면에서 멈춤 (A 유형의 '패턴 인터럽트' 같은 아주 짧은 무음 장면)
     prebuilt: bool = False  # 미리 만들어 둔 영상을 쓰는 장면 (영상 모델을 부르지 않는다)
     first_frame_src: Optional[Path] = None  # 구도 참고 이미지 (Blender 블록아웃 등). 이 구도에서 시작하는 클립을 만든다
+    first_frame_is_still: bool = False  # first_frame_src 가 콘티 스틸컷: 이미 실사라 고치지 않고 그대로 첫 프레임으로 쓴다
     prompt: str = ""
     reused: List[str] = field(default_factory=list)
 
@@ -139,16 +142,101 @@ class HookRenderResult:
     warnings: List[str] = field(default_factory=list)
 
 
+def _beat_srt_cues(
+    beat: Dict[str, Any],
+    start: float,
+    duration: float,
+    fallback_text: str = "",
+) -> List[Tuple[float, float, str]]:
+    """장면 하나를 1개 또는 여러 개의 시간 분할 SRT 큐로 펼친다.
+
+    장면에 `caption_cues`(비어 있지 않은 문자열 목록)가 있으면 `[start, start + duration]` 구간을
+    균등 분할해 긴 장면(예: 9.9초 Track A 템플릿)에서도 자막이 자연스럽게 전환되게 한다.
+    """
+    if duration <= 0:
+        return []
+    raw_cues = beat.get("caption_cues")
+    if isinstance(raw_cues, list):
+        cleaned = [str(c or "").strip() for c in raw_cues if str(c or "").strip()]
+        if cleaned:
+            step = duration / len(cleaned)
+            cues: List[Tuple[float, float, str]] = []
+            for idx, text in enumerate(cleaned):
+                cue_start = round(start + idx * step, 3)
+                cue_end = round(start + duration if idx == len(cleaned) - 1 else start + (idx + 1) * step, 3)
+                cues.append((cue_start, cue_end, text))
+            return cues
+    text = str(fallback_text or beat.get("caption") or beat.get("narration") or "").strip()
+    return [(start, start + duration, text)] if text else []
+
+
+def _compute_twist_sec(plans: List[BeatPlan], final_duration: float) -> float:
+    """패턴 인터럽트 반전 시각(초): 마지막 hold(정지) 장면 끝, 없으면 선두 prebuilt 구간 끝, 없으면 훅 전체 길이."""
+    hold_end: Optional[float] = None
+    for p in plans:
+        if p.hold:
+            hold_end = round(p.start + p.duration, 3)
+    if hold_end is not None and hold_end > 0:
+        return min(hold_end, round(final_duration, 3)) if final_duration > 0 else hold_end
+    prefix_end: Optional[float] = None
+    for p in plans:
+        if p.prebuilt or p.hold:
+            prefix_end = round(p.start + p.duration, 3)
+        else:
+            break
+    if prefix_end is not None and prefix_end > 0:
+        return min(prefix_end, round(final_duration, 3)) if final_duration > 0 else prefix_end
+    return round(final_duration, 3)
+
+
+def is_usable_reference_frame(image_path: Path) -> Tuple[bool, Optional[str]]:
+    """참고 프레임이 단색(flat solid)이거나 컬러바/testsrc2 합성 테스트 패턴인지 가볍게 검사한다.
+
+    정상 카메라/3D 프레임은 통과시키고, 명백히 비정상인 단색·컬러바·testsrc2 프레임만 거부한다.
+    """
+    try:
+        import numpy as np
+        from PIL import Image
+    except ImportError:
+        return True, None
+    try:
+        with Image.open(image_path) as img:
+            rgb = img.convert("RGB")
+            rgb.thumbnail((320, 320))
+            arr = np.asarray(rgb, dtype=np.float32)
+    except Exception:
+        return True, None
+    if arr.ndim != 3 or arr.shape[0] < 8 or arr.shape[1] < 8:
+        return False, "invalid_frame_dimensions"
+    ch_std = float(arr.std(axis=(0, 1)).mean())
+    if ch_std < 4.0:
+        return False, "flat_solid_frame"
+    mx = arr.max(axis=2)
+    mn = arr.min(axis=2)
+    sat = np.where(mx > 0.0, (mx - mn) / np.maximum(mx, 1.0), 0.0)
+    high_sat = float((sat > 0.85).mean())
+    pure_vivid = float(((sat > 0.85) & (((arr < 35.0) | (arr > 220.0)).all(axis=2))).mean())
+    if (high_sat >= 0.88 and pure_vivid >= 0.80) or (high_sat >= 0.95 and ch_std >= 50.0):
+        return False, "synthetic_test_pattern"
+    h = arr.shape[0]
+    band50 = arr[: max(1, h // 2)]
+    flat_col50 = float((band50.std(axis=0).mean(axis=1) < 12.0).mean())
+    col_mean_std = float(band50.mean(axis=0).std())
+    if flat_col50 >= 0.80 and high_sat >= 0.35 and col_mean_std >= 35.0:
+        return False, "synthetic_color_bars"
+    return True, None
+
+
 def write_scenario_and_srt(scenario: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
     """과금 호출 없이 만들 수 있는 두 파일만 쓴다 (dry_run 모드와 planner-api 시나리오에서 사용)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "scenario.json").write_text(json.dumps(scenario, ensure_ascii=False, indent=2), encoding="utf-8")
-    cues = []
+    cues: List[Tuple[float, float, str]] = []
     cursor = 0.0
     for beat in ordered_beats(scenario):
         dur = float(beat.get("duration_sec") or 0.0)
-        text = str(beat.get("caption") or beat.get("narration") or "").strip()
-        cues.append((cursor, cursor + dur, text))
+        if not bool(beat.get("burned_captions")):
+            cues.extend(_beat_srt_cues(beat, cursor, dur))
         cursor += dur
     (out_dir / "hook.srt").write_text(build_srt(cues), encoding="utf-8")
     return {"scenario_json": "scenario.json", "subtitles_srt": "hook.srt"}
@@ -193,6 +281,11 @@ def extract_reference_frames(
             logger.warning("참고 이미지 추출 실패 (%s): %s", video.name, exc)
             continue
         if target.is_file() and target.stat().st_size > 0:
+            ok, reason = is_usable_reference_frame(target)
+            if not ok:
+                logger.warning("참고 이미지 품질 검사 제외 (%s @ %.2f: %s)", video.name, spot, reason)
+                target.unlink(missing_ok=True)
+                continue
             frames.append(target)
     return frames
 
@@ -349,6 +442,21 @@ FIRST_FRAME_NOTE = (
 )
 
 
+def _publish_artifact_safe(
+    publish_artifact: Optional[Callable[[str, str, Path], Optional[str]]],
+    stage: str,
+    step_name: str,
+    path: Path,
+) -> Optional[str]:
+    if not callable(publish_artifact) or not _ready(path):
+        return None
+    try:
+        key = publish_artifact(stage, step_name, path)
+        return str(key) if key else None
+    except Exception:
+        return None
+
+
 def _first_frame_from_layout(
     plan: BeatPlan,
     provider: Any,
@@ -358,6 +466,7 @@ def _first_frame_from_layout(
     record_usage: Callable[..., None],
     warnings: List[str],
     image_model_name: str,
+    publish_artifact: Optional[Callable[[str, str, Path], Optional[str]]] = None,
 ) -> Optional[Path]:
     """구도 참고 이미지 → 같은 구도의 실사 첫 프레임. 장면에 `first_frame_refine: false` 가 있으면 고치지 않고 그대로 쓴다.
     실패하면 None 을 돌려주고(경고만 남김) 그 장면은 보통 방식으로 만든다."""
@@ -366,7 +475,7 @@ def _first_frame_from_layout(
     source = plan.first_frame_src
     if source is None:
         return None
-    if plan.beat.get("first_frame_refine") is False:
+    if plan.first_frame_is_still or plan.beat.get("first_frame_refine") is False:
         return _normalize_reference(source, media)
     prompt = str(plan.beat.get("first_frame_prompt") or "").strip() or DEFAULT_FIRST_FRAME_PROMPT
     candidate = cache / f"first_{_digest(prompt, getattr(settings, 'image_model', ''), _file_digest(source))}.jpg"
@@ -375,7 +484,11 @@ def _first_frame_from_layout(
     try:
         if _ready(candidate):
             plan.reused.append("first_frame")
-            record_usage(**usage, cache_hit=True, latency_ms=0)
+            meta: Dict[str, Any] = {"prompt": prompt[:500]}
+            obj_key = _publish_artifact_safe(publish_artifact, "ref_image", f"first_frame_{plan.order}", candidate)
+            if obj_key:
+                meta["object_key"] = obj_key
+            record_usage(**usage, cache_hit=True, latency_ms=0, metadata=meta)
         else:
             started = time.monotonic()
             status = "ok"
@@ -391,7 +504,15 @@ def _first_frame_from_layout(
                 status = "error"
                 raise
             finally:
-                record_usage(**usage, cache_hit=False, latency_ms=int((time.monotonic() - started) * 1000), status=status)
+                meta = {"prompt": prompt[:500]}
+                if status == "ok":
+                    obj_key = _publish_artifact_safe(
+                        publish_artifact, "ref_image", f"first_frame_{plan.order}", candidate
+                    )
+                    if obj_key:
+                        meta["object_key"] = obj_key
+                record_usage(**usage, cache_hit=False, latency_ms=int((time.monotonic() - started) * 1000),
+                             status=status, metadata=meta)
         if _ready(candidate):
             return _normalize_reference(candidate, media)
     except Exception as exc:  # 첫 프레임은 구도 보조라, 실패해도 클립 생성은 계속한다
@@ -501,6 +622,7 @@ def _assemble(
     args: List[str] = []
     filters: List[str] = []
     shots = [p for p in plans if not p.hold]
+    shot_slots: List[Tuple[int, BeatPlan, float, bool]] = []
     for index, plan in enumerate(shots):
         # 바로 뒤에 이어지는 '멈춤' 장면만큼 이 클립의 마지막 화면을 더 붙잡아 둔다
         position = plans.index(plan)
@@ -511,6 +633,7 @@ def _assemble(
             freeze += later.duration
         args += ["-i", str(plan.clip_path)]
         info = probe(tools, plan.clip_path)  # type: ignore[arg-type]
+        shot_slots.append((index, plan, freeze, bool(info.has_audio)))
         short = plan.duration - info.duration
         steps: List[str] = []
         if short > 0.02:
@@ -532,6 +655,23 @@ def _assemble(
     concat_in = "".join(f"[v{i}]" for i in range(len(shots)))
     filters.append(f"{concat_in}concat=n={len(shots)}:v=1:a=0[vcat]")
 
+    any_clip_audio = any(has_aud for _, _, _, has_aud in shot_slots)
+    if any_clip_audio:
+        for index, plan, freeze, has_aud in shot_slots:
+            slot_dur = plan.duration + freeze
+            if has_aud:
+                fade_out_st = max(0.0, plan.duration - 0.04)
+                filters.append(
+                    f"[{index}:a]atrim=0:{plan.duration:.3f},asetpts=PTS-STARTPTS,"
+                    f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_st:.3f}:d=0.04,"
+                    f"aresample={AUDIO_RATE},aformat=channel_layouts=stereo,"
+                    f"apad=whole_dur={slot_dur:.3f},atrim=0:{slot_dur:.3f}[ca{index}]"
+                )
+            else:
+                filters.append(f"anullsrc=r={AUDIO_RATE}:cl=stereo,atrim=0:{slot_dur:.3f}[ca{index}]")
+        clip_concat_in = "".join(f"[ca{i}]" for i in range(len(shot_slots)))
+        filters.append(f"{clip_concat_in}concat=n={len(shot_slots)}:v=0:a=1[aclip_raw]")
+
     burned = False
     video_label = "vcat"
     if burn_captions and (out_dir / "hook.srt").stat().st_size > 0:
@@ -548,8 +688,30 @@ def _assemble(
         # 한 번 재고 그 차이만큼만 올린다: 나레이션이 일부 장면에만 있어도 -14 LUFS 에 맞는다
         gain = gain_to_target(measure_lufs(tools, narration_mix))
         args += ["-i", str(narration_mix)]
-        filters.append(f"[{audio_index}:a]{gain_filter(tools, gain)},aresample={AUDIO_RATE},asplit=2[aout][narr_b]")
+        if any_clip_audio:
+            if tools.has_filter("sidechaincompress"):
+                filters.append(
+                    f"[{audio_index}:a]{gain_filter(tools, gain)},aresample={AUDIO_RATE},"
+                    f"aformat=channel_layouts=stereo,asplit=3[anarr][anarr_key][narr_b]"
+                )
+                filters.append("[aclip_raw]volume=-7dB[aclip_lvl]")
+                filters.append(
+                    "[aclip_lvl][anarr_key]sidechaincompress="
+                    "threshold=0.025:ratio=3.5:attack=15:release=240:makeup=1[aclip_duck]"
+                )
+                filters.append("[anarr][aclip_duck]amix=inputs=2:duration=first:normalize=0[aout]")
+            else:
+                filters.append(
+                    f"[{audio_index}:a]{gain_filter(tools, gain)},aresample={AUDIO_RATE},"
+                    f"aformat=channel_layouts=stereo,asplit=2[anarr][narr_b]"
+                )
+                filters.append("[aclip_raw]volume=-9dB[aclip_lvl]")
+                filters.append("[anarr][aclip_lvl]amix=inputs=2:duration=first:normalize=0[aout]")
+        else:
+            filters.append(f"[{audio_index}:a]{gain_filter(tools, gain)},aresample={AUDIO_RATE},asplit=2[aout][narr_b]")
         audio_map = "[aout]"
+    elif any_clip_audio:
+        audio_map = "[aclip_raw]"
     else:
         args += ["-f", "lavfi", "-t", f"{total:.3f}", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
         audio_map = f"{audio_index}:a"
@@ -583,6 +745,31 @@ def _write_storyboards(plans: List[BeatPlan], out_dir: Path, tools: MediaTools) 
             run_ffmpeg(tools, ["-ss", f"{at:.3f}", "-i", "hook.mp4", "-frames:v", "1", name], cwd=out_dir, timeout=120.0)
         except MediaError as exc:
             logger.warning("콘티 이미지 %s 추출 실패: %s", name, exc)
+            continue
+        if (out_dir / name).is_file():
+            names.append(name)
+    return names
+
+
+def _write_clean_keyframes(plans: List[BeatPlan], out_dir: Path, tools: MediaTools) -> List[str]:
+    """자막 굽기 전 원본 클립에서 1080x1920 썸네일 후보 키프레임을 추출한다."""
+    names: List[str] = []
+    vf = f"scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1"
+    for plan in plans:
+        if plan.hold or not plan.clip_path or not plan.clip_path.is_file():
+            continue
+        name = f"clean_kf_{plan.order:02d}.png"
+        try:
+            clip_dur = probe(tools, plan.clip_path).duration
+            at = min(max(0.0, plan.duration * 0.5), max(0.0, clip_dur - 0.1)) if clip_dur > 0.2 else 0.0
+            run_ffmpeg(
+                tools,
+                ["-ss", f"{at:.3f}", "-i", str(plan.clip_path), "-vf", vf, "-frames:v", "1", name],
+                cwd=out_dir,
+                timeout=120.0,
+            )
+        except MediaError as exc:
+            logger.warning("자막 없는 키프레임 %s 추출 실패: %s", name, exc)
             continue
         if (out_dir / name).is_file():
             names.append(name)
@@ -645,12 +832,15 @@ def render_hook(
     resolve_asset: Optional[Callable[[str], Optional[Path]]] = None,
     progress: Optional[Callable[[str], None]] = None,
     on_usage: Optional[Callable[..., None]] = None,
+    publish_artifact: Optional[Callable[[str, str, Path], Optional[str]]] = None,
     cancel_event: Optional[threading.Event] = None,
+    storyboard_stills: Optional[Dict[int, Path]] = None,
 ) -> HookRenderResult:
     """훅 하나를 만든다. provider 는 `app.genai_provider.GenAIMediaProvider` (또는 같은 모양의 대역).
 
     cache_dir: 과금으로 받은 파일을 두는 곳. 같은 시나리오를 다시 만들 때 같은 곳을 주면 이미 받은 것은 다시 사지 않는다.
     resolve_asset: 장면의 `prebuilt_clip` / `prebuilt_narration` 값을 실제 파일 경로로 바꿔 주는 함수.
+    storyboard_stills: 장면 번호 → 콘티 스틸컷 파일. 그 장면 클립은 이 화면을 첫 프레임으로 시작한다 (콘티와 영상이 같게).
     """
     _check_cancelled(cancel_event)
 
@@ -698,6 +888,10 @@ def render_hook(
                 warnings.append(f"장면 {plan.order} 의 구도 참고 이미지를 찾지 못해 참고 없이 만들었습니다: {layout_ref}")
             else:
                 plan.first_frame_src = layout
+        # 콘티 스틸컷: 사용자가 콘티에서 본 그 화면에서 클립을 시작한다 (구도 참고 이미지보다 우선)
+        still = (storyboard_stills or {}).get(plan.order)
+        if still is not None and not plan.prebuilt and _ready(Path(still)):
+            plan.first_frame_src, plan.first_frame_is_still = Path(still), True
     # 과금 방어 1: 시나리오 길이만으로도 상한을 넘으면 나레이션을 사기 전에 멈춘다
     _check_clip_budget(
         sum(_clip_seconds(p.scenario_sec) for p in plans if not p.hold and not p.prebuilt), clip_limit
@@ -730,10 +924,14 @@ def render_hook(
             out_path = cache / f"tts_{_digest(text, voice_name, tts_label)}{tts_ext}"
             if _ready(out_path):
                 plan.reused.append("tts")
+                tts_meta: Dict[str, Any] = {"text": text[:300], "voice": str(voice_name or "")}
+                obj_key = _publish_artifact_safe(publish_artifact, "tts", f"beat_{order}", out_path)
+                if obj_key:
+                    tts_meta["object_key"] = obj_key
                 with usage_lock:
                     record_usage(stage="tts", step_name=f"beat_{order}", provider=tts_provider_name,
                                  model=tts_model_name, media_unit="char", media_qty=float(len(text)),
-                                 cache_hit=True, latency_ms=0)
+                                 cache_hit=True, latency_ms=0, metadata=tts_meta)
                 return out_path
             t_tts = time.monotonic()
             tts_status = "ok"
@@ -743,11 +941,16 @@ def render_hook(
                 tts_status = "error"
                 raise
             finally:
+                tts_meta = {"text": text[:300], "voice": str(voice_name or "")}
+                if tts_status == "ok":
+                    obj_key = _publish_artifact_safe(publish_artifact, "tts", f"beat_{order}", out_path)
+                    if obj_key:
+                        tts_meta["object_key"] = obj_key
                 with usage_lock:
                     record_usage(stage="tts", step_name=f"beat_{order}", provider=tts_provider_name,
                                  model=tts_model_name, media_unit="char", media_qty=float(len(text)),
                                  cache_hit=False, latency_ms=int((time.monotonic() - t_tts) * 1000),
-                                 status=tts_status)
+                                 status=tts_status, metadata=tts_meta)
             return out_path
 
         def _narrate(plan: BeatPlan) -> Optional[Path]:
@@ -790,7 +993,17 @@ def render_hook(
     _check_clip_budget(requested, clip_limit)
 
     # 2) 참고 이미지: 제품 장면은 촬영본에서 뽑은 컷, 나머지는 톤·주인공 참고 이미지 한 장
-    refs = [Path(p) for p in product_refs if Path(p).is_file()]
+    refs: List[Path] = []
+    for raw_ref in product_refs:
+        ref_path = Path(raw_ref)
+        if not ref_path.is_file():
+            continue
+        ok, reason = is_usable_reference_frame(ref_path)
+        if not ok:
+            logger.warning("비정상 제품 참고 이미지 제외 (%s: %s)", ref_path.name, reason)
+            warnings.append(f"참고 이미지({ref_path.name})가 비정상 패턴({reason})으로 감지되어 제외했습니다.")
+            continue
+        refs.append(ref_path)
     style_ref: Optional[Path] = None
     image_model_name = str(getattr(settings, "image_model", "") or "unknown")
     if any((not p.shows_product or not refs) and not p.hold and not p.prebuilt and p.first_frame_src is None for p in plans):
@@ -800,6 +1013,10 @@ def render_hook(
         candidate = cache / f"style_{_digest(ref_prompt, getattr(settings, 'image_model', ''))}.jpg"
         try:
             if _ready(candidate):
+                ref_meta: Dict[str, Any] = {"prompt": ref_prompt[:500]}
+                obj_key = _publish_artifact_safe(publish_artifact, "ref_image", "style_ref", candidate)
+                if obj_key:
+                    ref_meta["object_key"] = obj_key
                 record_usage(
                     stage="ref_image",
                     step_name="style_ref",
@@ -809,6 +1026,7 @@ def render_hook(
                     media_qty=1.0,
                     cache_hit=True,
                     latency_ms=0,
+                    metadata=ref_meta,
                 )
             else:
                 t_ref = time.monotonic()
@@ -829,6 +1047,11 @@ def render_hook(
                     ref_status = "error"
                     raise
                 finally:
+                    ref_meta = {"prompt": ref_prompt[:500]}
+                    if ref_status == "ok":
+                        obj_key = _publish_artifact_safe(publish_artifact, "ref_image", "style_ref", candidate)
+                        if obj_key:
+                            ref_meta["object_key"] = obj_key
                     record_usage(
                         stage="ref_image",
                         step_name="style_ref",
@@ -839,6 +1062,7 @@ def render_hook(
                         cache_hit=False,
                         latency_ms=int((time.monotonic() - t_ref) * 1000),
                         status=ref_status,
+                        metadata=ref_meta,
                     )
             if _ready(candidate):
                 style_ref = _normalize_reference(candidate, media)
@@ -875,7 +1099,8 @@ def render_hook(
         first_frame: Optional[Path] = None
         if plan.first_frame_src is not None:
             first_frame = _first_frame_from_layout(
-                plan, provider, settings, cache, media, record_usage, warnings, image_model_name
+                plan, provider, settings, cache, media, record_usage, warnings, image_model_name,
+                publish_artifact=publish_artifact,
             )
         if first_frame is not None:
             plan.prompt += "\n" + FIRST_FRAME_NOTE
@@ -893,6 +1118,14 @@ def render_hook(
         clip = cache / f"clip_{key}.mp4"
         if _ready(clip):
             plan.reused.append("clip")
+            clip_meta: Dict[str, Any] = {
+                "prompt": plan.prompt[:500],
+                "clip_sec": plan.clip_sec,
+                "resolution": resolution,
+            }
+            obj_key = _publish_artifact_safe(publish_artifact, "video_clip", f"beat_{plan.order}", clip)
+            if obj_key:
+                clip_meta["object_key"] = obj_key
             record_usage(
                 stage="video_clip",
                 step_name=f"beat_{plan.order}",
@@ -902,6 +1135,7 @@ def render_hook(
                 media_qty=float(plan.clip_sec),
                 cache_hit=True,
                 latency_ms=0,
+                metadata=clip_meta,
             )
         else:
             t_clip = time.monotonic()
@@ -919,6 +1153,15 @@ def render_hook(
                 clip_status = "error"
                 raise
             finally:
+                clip_meta = {
+                    "prompt": plan.prompt[:500],
+                    "clip_sec": plan.clip_sec,
+                    "resolution": resolution,
+                }
+                if clip_status == "ok":
+                    obj_key = _publish_artifact_safe(publish_artifact, "video_clip", f"beat_{plan.order}", clip)
+                    if obj_key:
+                        clip_meta["object_key"] = obj_key
                 record_usage(
                     stage="video_clip",
                     step_name=f"beat_{plan.order}",
@@ -929,6 +1172,7 @@ def render_hook(
                     cache_hit=False,
                     latency_ms=int((time.monotonic() - t_clip) * 1000),
                     status=clip_status,
+                    metadata=clip_meta,
                 )
             if tag:
                 plan.reused.append(tag)
@@ -943,7 +1187,11 @@ def render_hook(
     # 4) 자막 → 조립 → 콘티 이미지
     _check_cancelled(cancel_event)
     total = sum(p.duration for p in plans)
-    cues = [(p.start, p.start + p.duration, p.caption or p.narration) for p in plans]
+    cues: List[Tuple[float, float, str]] = []
+    for p in plans:
+        if bool(p.beat.get("burned_captions")):
+            continue
+        cues.extend(_beat_srt_cues(p.beat, p.start, p.duration, fallback_text=p.caption or p.narration))
     (target / "hook.srt").write_text(build_srt(cues), encoding="utf-8")
     say("ASSEMBLE")
     _check_cancelled(cancel_event)
@@ -956,12 +1204,28 @@ def render_hook(
         narration_mix=narration_mix,
     )
     storyboards = _write_storyboards(plans, target, media)
+    clean_keyframes = _write_clean_keyframes(plans, target, media)
 
     final = probe(media, target / "hook.mp4")
     has_tts = narration_mix is not None
-    lufs = measure_lufs(media, target / "hook.mp4") if has_tts else None
+    clip_audio_preserved = any(
+        not p.hold and p.clip_path is not None and p.clip_path.is_file() and probe(media, p.clip_path).has_audio
+        for p in plans
+    )
+    lufs = measure_lufs(media, target / "hook.mp4") if (has_tts or clip_audio_preserved) else None
     if narration_mix is not None:
         narration_mix.unlink(missing_ok=True)
+    twist_sec = _compute_twist_sec(plans, final.duration)
+    ad_spec = scenario.get("ad_spec")
+    ad_spec_dict = ad_spec if isinstance(ad_spec, dict) else {}
+    hook_audio_mode = (
+        "template_native"
+        if (
+            str(ad_spec_dict.get("hook_audio_mode") or "").strip().lower() == "template_native"
+            or any(str(p.beat.get("audio_mode") or "").strip().lower() == "template_native" for p in plans)
+        )
+        else "tts_narration"
+    )
     beats_meta = [
         {
             "order": p.order,
@@ -984,8 +1248,11 @@ def render_hook(
         "video_model": video_model or None,
         "tts_model": getattr(settings, "tts_model", None) if has_tts else None,
         "duration_sec": round(final.duration, 3),
+        "twist_sec": twist_sec,
         "lufs": lufs,
         "captions_burned": burned,
+        "clip_audio_preserved": clip_audio_preserved,
+        "hook_audio_mode": hook_audio_mode,
         "product_refs": [p.name for p in refs],
         "style_ref": bool(style_ref),
         "requested_clip_sec": requested,
@@ -1000,6 +1267,7 @@ def render_hook(
         "subtitles_srt": "hook.srt",
         "scenario_json": "scenario.json",
         "storyboard_images": storyboards,
+        "clean_keyframes": clean_keyframes,
     }
     return HookRenderResult(
         out_dir=target,

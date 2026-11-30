@@ -121,6 +121,8 @@ def _settings_with_llm(
     provider: str,
     model: Optional[str],
     explicit: bool,
+    model_explicit: bool = False,
+    use_a_templates: Optional[bool] = None,
     on_usage: Optional[Callable[..., None]] = None,
 ) -> Any:
     return _SettingsOverlay(
@@ -128,6 +130,8 @@ def _settings_with_llm(
         _resolved_llm_provider=provider,
         _resolved_llm_model=model,
         _resolved_llm_explicit=explicit,
+        _resolved_llm_model_explicit=model_explicit,
+        _use_a_templates=use_a_templates,
         _on_usage=on_usage,
     )
 
@@ -208,42 +212,171 @@ def _read_json(path: Path, label: str) -> Any:
         raise WorkerError(f"{label} 작업자 결과 파일을 읽지 못했습니다: {path.name} ({exc})") from exc
 
 
+def _resolve_node_worker_target(settings: Any) -> Tuple[Optional[str], bool, str, bool]:
+    """Node 작업자(A·B)의 Gemini 사용 여부와 명시 모델 오버라이드를 해석한다."""
+    gemini = _gemini_llm(settings)
+    explicit = bool(getattr(settings, "_resolved_llm_explicit", False))
+    explicit_model = str(getattr(settings, "_resolved_llm_model", "") or "").strip()
+    if explicit:
+        explicit_provider = str(getattr(settings, "_resolved_llm_provider", "") or "").strip().lower()
+        using_gemini = explicit_model.lower().startswith("gemini") or (not explicit_model and explicit_provider == "google")
+    else:
+        using_gemini = bool(gemini)
+    return gemini, explicit, explicit_model, using_gemini
+
+
+def _run_with_vertex_failover(
+    settings: Any,
+    using_gemini: bool,
+    run_once: Callable[[Any], Tuple[Any, Any]],
+) -> Tuple[Any, Any, Any]:
+    """Gemini Vertex 멀티 프로필 라운드로빈/페일오버로 Node 작업자를 실행한다."""
+    used_profile: Any = None
+    if getattr(settings, "google_genai_use_vertexai", False) and using_gemini and getattr(settings, "gcp_vertex_profiles_json", None):
+        from app.genai_provider import (
+            get_vertex_profile_pool,
+            is_vertex_failover_error,
+            parse_vertex_profiles,
+        )
+
+        profiles = parse_vertex_profiles(settings)
+        if len(profiles) > 1:
+            pool = get_vertex_profile_pool()
+            mode = str(getattr(settings, "gcp_vertex_routing_mode", "round_robin") or "round_robin")
+            cooldown = float(getattr(settings, "gcp_vertex_cooldown_sec", 300.0) or 300.0)
+            candidates = pool.ordered_candidates(profiles, mode)
+            last_exc: Optional[Exception] = None
+            for idx, candidate in enumerate(candidates):
+                try:
+                    proc, payload = run_once(candidate)
+                    pool.mark_success(candidate)
+                    return proc, payload, candidate
+                except WorkerError as exc:
+                    last_exc = exc
+                    if is_vertex_failover_error(exc) and idx + 1 < len(candidates):
+                        pool.mark_failure(candidate, exc, cooldown)
+                        continue
+                    raise
+            if last_exc is not None:
+                raise last_exc
+        elif profiles:
+            used_profile = profiles[0]
+    proc, payload = run_once(None)
+    if used_profile is None and getattr(settings, "google_genai_use_vertexai", False) and using_gemini:
+        from app.genai_provider import parse_vertex_profiles
+
+        profs = parse_vertex_profiles(settings)
+        if profs:
+            used_profile = profs[0]
+    return proc, payload, used_profile
+
+
+def _attach_vertex_meta(step_meta: Dict[str, Any], model_id: str, used_profile: Any) -> Dict[str, Any]:
+    """Gemini 호출에 사용된 Vertex 프로필/프로젝트 정보를 텔레메트리 메타데이터에 붙인다."""
+    if model_id.lower().startswith("gemini") and used_profile is not None:
+        step_meta["vertex_profile"] = getattr(used_profile, "name", "") or "default"
+        if getattr(used_profile, "project", None):
+            step_meta["gcp_project"] = str(used_profile.project)
+    return step_meta
+
+
+def _run_worker_a_once(
+    worker_input: Dict[str, Any],
+    settings: Any,
+    worker_dir: Path,
+    cmd: List[str],
+    *,
+    profile: Any = None,
+) -> Tuple[Any, Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]:
+    gemini, explicit, explicit_model, using_gemini = _resolve_node_worker_target(settings)
+    extra_env = _worker_vertex_env(settings, profile=profile)
+    if explicit:
+        if explicit_model:
+            extra_env["A_MODEL"] = explicit_model
+        elif using_gemini:
+            extra_env["A_MODEL"] = (
+                gemini
+                or str(getattr(settings, "hook_worker_gemini_model", "") or "gemini-4-hydrogen").strip()
+                or "gemini-4-hydrogen"
+            )
+        else:
+            extra_env["A_MODEL"] = ""
+    elif gemini:
+        extra_env["A_MODEL"] = gemini
+    if "A_MODEL" in extra_env and os.environ.get("A_IDEA_MODEL", "").strip():
+        extra_env["A_IDEA_MODEL"] = ""
+
+    with tempfile.TemporaryDirectory(prefix="hookpipe_a_") as tmp:
+        in_path = Path(tmp) / "worker_input.json"
+        out_path = Path(tmp) / "scenarios_response.json"
+        usage_path = Path(tmp) / "usage.json"
+        in_path.write_text(json.dumps(worker_input, ensure_ascii=False), encoding="utf-8")
+        proc = _run_node(
+            [*cmd, "generate", "--input", str(in_path), "--out", str(out_path), "--usage-out", str(usage_path)],
+            worker_dir,
+            float(settings.hook_worker_timeout_sec),
+            "A",
+            extra_env=extra_env or None,
+        )
+        data = _read_json(out_path, "A")
+        usage_data: Optional[Dict[str, Any]] = None
+        if usage_path.is_file():
+            try:
+                parsed_usage = json.loads(usage_path.read_text(encoding="utf-8"))
+                if isinstance(parsed_usage, dict):
+                    usage_data = parsed_usage
+            except ValueError:
+                usage_data = None
+    return proc, (data, usage_data)
+
+
 def run_worker_a(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
     import time
 
     worker_dir = Path(settings.hook_workers_dir) / "a"
     cmd = _node_command(worker_dir)
-    resolved_provider = getattr(settings, "_resolved_llm_provider", None)
-    resolved_model = getattr(settings, "_resolved_llm_model", None)
-    extra_env = (
-        {"A_MODEL": str(resolved_model)}
-        if resolved_provider == "anthropic" and resolved_model
-        else None
-    )
+    gemini, _explicit, explicit_model, using_gemini = _resolve_node_worker_target(settings)
+
     t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="hookpipe_a_") as tmp:
-        in_path = Path(tmp) / "worker_input.json"
-        out_path = Path(tmp) / "scenarios_response.json"
-        in_path.write_text(json.dumps(worker_input, ensure_ascii=False), encoding="utf-8")
-        proc = _run_node(
-            [*cmd, "generate", "--input", str(in_path), "--out", str(out_path)],
-            worker_dir,
-            float(settings.hook_worker_timeout_sec),
-            "A",
-            extra_env=extra_env,
-        )
-        data = _read_json(out_path, "A")
+    proc, (data, usage_data), used_profile = _run_with_vertex_failover(
+        settings,
+        using_gemini,
+        lambda candidate: _run_worker_a_once(worker_input, settings, worker_dir, cmd, profile=candidate),
+    )
     elapsed_ms = int((time.monotonic() - t0) * 1000)
+
     on_usage = getattr(settings, "_on_usage", None)
     if callable(on_usage):
-        steps = data.get("steps") if isinstance(data, dict) else None
+        scen_titles = [
+            str(s.get("hook_title") or "")
+            for s in ((data.get("scenarios") or []) if isinstance(data, dict) else [])
+            if isinstance(s, dict) and s.get("hook_title")
+        ][:3]
+        base_meta: Dict[str, Any] = {"hook_titles": scen_titles} if scen_titles else {}
+        if using_gemini:
+            fallback_model = (
+                explicit_model
+                or gemini
+                or str(getattr(settings, "hook_worker_gemini_model", "") or "gemini-4-hydrogen").strip()
+                or "gemini-4-hydrogen"
+            )
+        else:
+            fallback_model = (
+                explicit_model
+                or str(getattr(settings, "hook_worker_claude_model", "") or "").strip()
+                or "claude-opus-5-5"
+            )
+        steps = (usage_data.get("steps") if isinstance(usage_data, dict) else None) or (
+            data.get("steps") if isinstance(data, dict) else None
+        )
         if isinstance(steps, list) and steps:
             for st in steps:
                 if not isinstance(st, dict):
                     continue
-                m_id = str(st.get("model") or resolved_model or "claude-opus-5-5").strip()
+                m_id = str(st.get("model") or fallback_model).strip()
                 if not m_id or m_id == "-":
                     continue
+                step_meta = _attach_vertex_meta(dict(base_meta), m_id, used_profile)
                 on_usage(
                     stage="scenario_a",
                     step_name=str(st.get("step") or "generate"),
@@ -252,14 +385,17 @@ def run_worker_a(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
                     input_tokens=int(st.get("inputTokens") or 0),
                     output_tokens=int(st.get("outputTokens") or 0),
                     latency_ms=int(st.get("ms") or 0),
+                    metadata=step_meta or None,
                 )
         else:
+            step_meta = _attach_vertex_meta(dict(base_meta), fallback_model, used_profile)
             on_usage(
                 stage="scenario_a",
                 step_name="realtime_pipeline",
-                provider="anthropic",
-                model=str(resolved_model or "claude-opus-5-5"),
+                provider="google" if (using_gemini or fallback_model.lower().startswith("gemini")) else "anthropic",
+                model=fallback_model,
                 latency_ms=elapsed_ms,
+                metadata=step_meta or None,
             )
     return _mark_violation(data, proc)
 
@@ -321,51 +457,28 @@ def run_worker_b(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
     cmd = _node_command(worker_dir)
     record = worker_dir / "out" / str(worker_input["project_id"]) / f"round-{int(worker_input['round'])}.json"
 
-    gemini = _gemini_llm(settings)
-    explicit = bool(getattr(settings, "_resolved_llm_explicit", False))
-    explicit_model = str(getattr(settings, "_resolved_llm_model", "") or "").strip()
-    using_gemini = (explicit_model.lower().startswith("gemini") if explicit else bool(gemini))
-
-    proc: Any = None
-    data: Any = None
-    if getattr(settings, "google_genai_use_vertexai", False) and using_gemini and getattr(settings, "gcp_vertex_profiles_json", None):
-        from app.genai_provider import (
-            get_vertex_profile_pool,
-            is_vertex_failover_error,
-            parse_vertex_profiles,
-        )
-
-        profiles = parse_vertex_profiles(settings)
-        if len(profiles) > 1:
-            pool = get_vertex_profile_pool()
-            mode = str(getattr(settings, "gcp_vertex_routing_mode", "round_robin") or "round_robin")
-            cooldown = float(getattr(settings, "gcp_vertex_cooldown_sec", 300.0) or 300.0)
-            candidates = pool.ordered_candidates(profiles, mode)
-            last_exc: Optional[Exception] = None
-            for idx, candidate in enumerate(candidates):
-                try:
-                    proc, data = _run_worker_b_once(worker_input, settings, worker_dir, cmd, record, profile=candidate)
-                    pool.mark_success(candidate)
-                    last_exc = None
-                    break
-                except WorkerError as exc:
-                    last_exc = exc
-                    if is_vertex_failover_error(exc) and idx + 1 < len(candidates):
-                        pool.mark_failure(candidate, exc, cooldown)
-                        continue
-                    raise
-            if last_exc is not None:
-                raise last_exc
-    if data is None:
-        proc, data = _run_worker_b_once(worker_input, settings, worker_dir, cmd, record)
+    _gemini, _explicit, _explicit_model, using_gemini = _resolve_node_worker_target(settings)
+    proc, data, used_profile = _run_with_vertex_failover(
+        settings,
+        using_gemini,
+        lambda candidate: _run_worker_b_once(worker_input, settings, worker_dir, cmd, record, profile=candidate),
+    )
     on_usage = getattr(settings, "_on_usage", None)
     if callable(on_usage) and isinstance(data, dict):
+        b_resp = data.get("response") if isinstance(data.get("response"), dict) else {}
+        b_titles = [
+            str(s.get("hook_title") or "")
+            for s in (b_resp.get("scenarios") or [])
+            if isinstance(s, dict) and s.get("hook_title")
+        ][:3]
+        b_base_meta: Dict[str, Any] = {"hook_titles": b_titles} if b_titles else {}
         for st in data.get("steps") or []:
             if not isinstance(st, dict):
                 continue
             m_id = str(st.get("model") or getattr(settings, "_resolved_llm_model", None) or "claude-opus-5-5").strip()
             if not m_id or m_id == "-":
                 continue
+            step_meta = _attach_vertex_meta(dict(b_base_meta), m_id, used_profile)
             on_usage(
                 stage="scenario_b",
                 step_name=str(st.get("step") or "step"),
@@ -374,6 +487,7 @@ def run_worker_b(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
                 input_tokens=int(st.get("inputTokens") or 0),
                 output_tokens=int(st.get("outputTokens") or 0),
                 latency_ms=int(st.get("ms") or 0),
+                metadata=step_meta or None,
             )
     response = data.get("response") if isinstance(data, dict) else None
     if not isinstance(response, dict):
@@ -444,9 +558,11 @@ def run_worker_c(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
     if not use_gemini and not os.environ.get("ANTHROPIC_API_KEY"):
         raise WorkerError("ANTHROPIC_API_KEY 가 없습니다 (C 작업자는 Claude 로 시나리오를 만듭니다).")
     gemini_client = None
+    last_vertex_info: Optional[Dict[str, str]] = None
     if use_gemini and getattr(settings, "google_genai_use_vertexai", False):
-        from app.genai_provider import build_genai_client
+        from app.genai_provider import build_genai_client, clear_last_vertex_profile
 
+        clear_last_vertex_profile()
         gemini_client = build_genai_client(settings)
     try:
         # 글 모델: 요청 오버라이드 또는 HOOK_WORKER_LLM 에 따라 Gemini / Claude 선택
@@ -462,14 +578,30 @@ def run_worker_c(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
         raise WorkerError(f"C 작업자에 필요한 패키지가 없습니다: {exc.name} (bridge-dev/c/requirements.txt)") from exc
     except Exception as exc:
         raise WorkerError(f"C 작업자 실행 오류: {exc}") from exc
+    if use_gemini and getattr(settings, "google_genai_use_vertexai", False):
+        from app.genai_provider import get_last_vertex_profile
+
+        last_vertex_info = get_last_vertex_profile()
     on_usage = getattr(settings, "_on_usage", None)
     if callable(on_usage) and isinstance(run, dict):
+        c_resp = run.get("response") if isinstance(run.get("response"), dict) else {}
+        c_titles = [
+            str(s.get("hook_title") or "")
+            for s in (c_resp.get("scenarios") or [])
+            if isinstance(s, dict) and s.get("hook_title")
+        ][:3]
+        c_base_meta: Dict[str, Any] = {"hook_titles": c_titles} if c_titles else {}
         for st in run.get("steps") or []:
             if not isinstance(st, dict):
                 continue
             m_id = str(st.get("model") or target_model or "claude-opus-5-5").strip()
             if not m_id or m_id == "-":
                 continue
+            step_meta = dict(c_base_meta)
+            if m_id.lower().startswith("gemini") and last_vertex_info:
+                step_meta["vertex_profile"] = last_vertex_info.get("vertex_profile", "")
+                if last_vertex_info.get("gcp_project"):
+                    step_meta["gcp_project"] = last_vertex_info["gcp_project"]
             on_usage(
                 stage="scenario_c",
                 step_name=str(st.get("step") or "scenarios"),
@@ -478,6 +610,7 @@ def run_worker_c(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
                 input_tokens=int(st.get("inputTokens") or 0),
                 output_tokens=int(st.get("outputTokens") or 0),
                 latency_ms=int(st.get("ms") or 0),
+                metadata=step_meta or None,
             )
     response = run["response"]
     for item, check in zip(response.get("scenarios") or [], run.get("checks") or []):
@@ -578,6 +711,8 @@ def template_or_realtime_a(storage: Any, realtime: WorkerFn, *, writer: Any = No
     from .a_templates import TemplateError, make_template_scenario
 
     def _run(worker_input: Dict[str, Any], settings: Any) -> Dict[str, Any]:
+        if getattr(settings, "_use_a_templates", None) is False:
+            return realtime(worker_input, settings)
         if getattr(settings, "_resolved_llm_explicit", False) and getattr(settings, "_resolved_llm_provider", None) == "anthropic":
             return realtime(worker_input, settings)
         if getattr(settings, "hook_a_mode", "template") == "template":
@@ -625,6 +760,7 @@ def make_scenario_generator(
         round_no = int(project.get("scenario_round") or 0) + 1
         ab_override = project.get("_ab_override") or {}
         explicit = bool(ab_override.get("explicit"))
+        model_explicit = bool(str(ab_override.get("model") or "").strip())
         resolved_provider, resolved_model = resolve_worker_llm(
             settings,
             provider=ab_override.get("provider") or provider,
@@ -654,6 +790,8 @@ def make_scenario_generator(
                 provider=resolved_provider,
                 model=resolved_model,
                 explicit=explicit,
+                model_explicit=model_explicit,
+                use_a_templates=ab_override.get("use_templates"),
                 on_usage=_record_usage if hasattr(project_store, "record_api_usage") else None,
             )
             try:

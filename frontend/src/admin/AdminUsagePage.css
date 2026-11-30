@@ -4,7 +4,9 @@
   --n-ink: var(--text, #141518);
   --n-muted: var(--text-3, #676c75);
   --n-line: var(--border, rgba(20, 21, 24, 0.12));
-  min-height: 100vh;
+  width: 100%;
+  min-height: 100dvh;
+  box-sizing: border-box;
   background: var(--n-bg);
   color: var(--n-ink);
   padding: 28px 32px 64px;
@@ -157,6 +159,14 @@
   font-weight: 700;
 }
 
+.napda-admin-note {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.75;
+}
+
 .napda-admin-table-wrap {
   overflow-x: auto;
 }
@@ -219,6 +229,11 @@
 .napda-admin-badge.is-inworld {
   background: rgba(16, 185, 129, 0.16);
   color: #047857;
+}
+
+.napda-admin-badge.is-profile {
+  background: rgba(139, 92, 246, 0.16);
+  color: #6d28d9;
 }
 
 .napda-admin-badge.is-error {
@@ -535,4 +550,307 @@
   justify-content: flex-end;
   gap: 8px;
   padding-top: 8px;
+}
+
+.napda-admin-artifacts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.napda-admin-artifact-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.napda-admin-artifact-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--n-ink);
+}
+
+.napda-admin-artifact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.napda-admin-media-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--n-surface, #ffffff);
+  border: 1px solid var(--n-line);
+}
+
+.napda-admin-media-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.napda-admin-video,
+.napda-admin-thumb-img {
+  width: 100%;
+  max-width: 220px;
+  max-height: 360px;
+  border-radius: 8px;
+  background: #0b0c10;
+  object-fit: contain;
+}
+
+.napda-admin-media-meta {
+  font-size: 12px;
+  color: var(--n-muted);
+  white-space: normal;
+}
+
+.napda-admin-media-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.napda-admin-product-box,
+.napda-admin-scenario-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--n-surface, #ffffff);
+  border: 1px solid var(--n-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  white-space: normal;
+}
+
+.napda-admin-scenario-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--n-muted);
+}
+
+.napda-admin-facts {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.napda-admin-table td.wrap {
+  white-space: normal;
+  min-width: 160px;
+  max-width: 340px;
+}
+
+.napda-admin-storyboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.napda-admin-storyboard-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.napda-admin-storyboard-item img {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--n-line);
+}
+
+.napda-admin-meta-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.napda-admin-meta-pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.05);
+  font-size: 11px;
+  line-height: 1.4;
+  max-width: 340px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.napda-admin-inline-error {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.08);
+  font-size: 13px;
+}
+
+.napda-admin-inline-error-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.napda-admin-stage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.napda-admin-stage-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--n-line);
+  background: var(--n-surface, #ffffff);
+  font-size: 12px;
+}
+
+.napda-admin-ev-artifact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.napda-admin-ev-artifact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.napda-admin-ev-media-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.napda-admin-ev-thumb {
+  width: 72px;
+  height: 128px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--n-line);
+  background: #0b0c10;
+  display: block;
+}
+
+.napda-admin-ev-video {
+  width: 140px;
+  max-height: 220px;
+  border-radius: 6px;
+  background: #0b0c10;
+}
+
+.napda-admin-ev-audio {
+  width: 220px;
+  height: 32px;
+}
+
+.napda-admin-ev-quote {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--n-muted);
+  white-space: normal;
+  word-break: break-word;
+}
+
+.napda-admin-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.napda-admin-env-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.napda-admin-env-badge.is-prod {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+
+.napda-admin-env-badge.is-staging {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.napda-admin-env-badge.is-local {
+  background: rgba(99, 102, 241, 0.16);
+  color: #4338ca;
+}
+
+.napda-admin-row-art-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.napda-admin-row-thumb {
+  width: 34px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid var(--n-line);
+  background: #0b0c10;
+  flex-shrink: 0;
+}
+
+.napda-admin-row-art-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.napda-admin-row-art-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.napda-admin-row-toggle {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--n-muted);
+}
+
+.napda-admin-val-strong {
+  font-weight: 700;
+  color: var(--n-ink);
+}
+
+.napda-admin-cycle-all-row {
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.napda-admin-cycle-all-row td {
+  border-bottom: 2px solid var(--n-line, rgba(20, 21, 24, 0.16));
 }

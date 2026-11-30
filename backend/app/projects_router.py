@@ -14,7 +14,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request, Response, status
@@ -100,7 +100,7 @@ from .project_schemas import (
     WalletResponse,
 )
 from .project_store import ProjectStore
-from .retention import is_project_expired, sync_project_status_with_job
+from .retention import is_project_expired, purge_project_data, sync_project_status_with_job
 from .storage import StorageBackend
 from .store import JobStore
 from .thumbnail_service import (
@@ -317,9 +317,15 @@ def _load_track_a_manifest_entries(
     settings: Settings,
     *,
     enabled_only: bool = True,
+    template_storage: Optional[StorageBackend] = None,
 ) -> List[Dict[str, Any]]:
     """Load validated Track A visual template metadata entries from the persistent template store."""
-    return list_track_a_templates(settings, enabled_only=enabled_only, include_path=True)
+    return list_track_a_templates(
+        settings,
+        enabled_only=enabled_only,
+        include_path=True,
+        template_storage=template_storage,
+    )
 
 
 def _select_track_a_template(
@@ -570,6 +576,7 @@ def _resolve_ab_request(
     """Resolve per-request LLM provider & model override (explicit request > AB_CLAUDE_RATIO > settings default)."""
     explicit_provider: Optional[str] = body.provider if "provider" in body.model_fields_set else None
     explicit_model: Optional[str] = (body.model or "").strip() or None
+    use_templates: Optional[bool] = body.use_templates
     if explicit_model and not explicit_provider:
         explicit_provider = "google" if explicit_model.lower().startswith("gemini") else "anthropic"
     if explicit_provider or explicit_model:
@@ -577,6 +584,7 @@ def _resolve_ab_request(
         return chosen, {
             "provider": explicit_provider,
             "model": explicit_model,
+            "use_templates": use_templates,
             "explicit": True,
             "source": "request",
         }
@@ -588,22 +596,28 @@ def _resolve_ab_request(
         return chosen, {
             "provider": chosen,
             "model": None,
+            "use_templates": use_templates,
             "explicit": True,
             "source": "ab_ratio",
         }
     return body.provider, {
         "provider": None,
         "model": None,
+        "use_templates": use_templates,
         "explicit": False,
         "source": "default",
     }
 
 
-def _default_scenario_generator(settings: Settings) -> ScenarioGenerator:
+def _default_scenario_generator(
+    settings: Settings,
+    *,
+    template_storage: Optional[StorageBackend] = None,
+) -> ScenarioGenerator:
     def _generate(project: Dict[str, Any], hook_types: List[str], provider: str) -> List[Dict[str, Any]]:
         product = project["product"]
         facts_md = _product_to_facts_md(product)
-        manifest_entries = _load_track_a_manifest_entries(settings)
+        manifest_entries = _load_track_a_manifest_entries(settings, template_storage=template_storage)
         tpl_entry = _select_track_a_template(manifest_entries, project)
         model_override = str((project.get("_ab_override") or {}).get("model") or "").strip() or None
         scenarios: List[Dict[str, Any]] = []
@@ -690,22 +704,89 @@ def _default_scenario_generator(settings: Settings) -> ScenarioGenerator:
     return _generate
 
 
+def _is_pause_or_empty_beat(beat: Dict[str, Any]) -> bool:
+    """Return True for silence/pattern-interrupt/sub-1s/empty-visual beats that must never hit image gen."""
+    role = str(beat.get("role") or "").strip()
+    if role.lower() == "silence_gap" or role in {"silence_gap", "패턴 인터럽트"}:
+        return True
+    if beat.get("duration_sec") is not None:
+        try:
+            if float(beat.get("duration_sec") or 0.0) < 1.0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    visual = str(beat.get("visual") or "").strip()
+    if visual in {"", "정지"}:
+        return True
+    return False
+
+
+# C(제품 직접 훅) 콘티: 콘티 스틸컷이 그대로 훅 클립의 첫 화면이 되므로(hookpipe), 실사 한 장으로 그린다
+_C_STORYBOARD_STYLE = (
+    "Photorealistic vertical 9:16 photo taken with a smartphone: real materials, natural daylight, soft shadows. "
+    "One single continuous full-frame image that fills the whole frame: no panels, no split screen, no collage, "
+    "no borders. Zero readable text, no subtitles, no watermarks, no logos."
+)
+
+
+def _c_storyboard_layout(settings: Settings, beat: Dict[str, Any]) -> Optional[Path]:
+    """C 작업자가 장면에 붙인 구도 참고 이미지(Blender 블록아웃, `first_frame_ref`)의 위치. 없거나 못 찾으면 None."""
+    ref = str(beat.get("first_frame_ref") or "").strip()
+    if not ref:
+        return None
+    try:
+        from hookpipe.render import resolve_layout_reference
+
+        return resolve_layout_reference(ref, settings, None)
+    except Exception:
+        return None
+
+
 def _default_storyboard_generator(
-    settings: Settings, storage: StorageBackend, *, project_store: Optional[ProjectStore] = None
+    settings: Settings,
+    storage: StorageBackend,
+    *,
+    project_store: Optional[ProjectStore] = None,
+    template_storage: Optional[StorageBackend] = None,
 ) -> StoryboardGenerator:
     def _extract_track_a_storyboard(
         project: Dict[str, Any], scenario: Dict[str, Any]
     ) -> Optional[List[Dict[str, Any]]]:
-        all_entries = _load_track_a_manifest_entries(settings, enabled_only=False)
-        tpl_id = str((scenario.get("ad_spec") or {}).get("track_a_template_id") or "").strip()
-        tpl_entry = (
-            _select_track_a_template(all_entries, project, requested_template_id=tpl_id)
-            if tpl_id
-            else _select_track_a_template(
-                _load_track_a_manifest_entries(settings, enabled_only=True) or all_entries,
-                project,
-            )
+        ad_spec = scenario.get("ad_spec") or {}
+        tpl_id = str(ad_spec.get("template_id") or ad_spec.get("track_a_template_id") or "").strip()
+        has_prebuilt_clip = any(
+            isinstance(b, dict) and bool(str(b.get("prebuilt_clip") or "").strip())
+            for b in (scenario.get("beats") or [])
         )
+        if not tpl_id and not has_prebuilt_clip and str(ad_spec.get("source") or "").strip().lower() != "template":
+            return None
+        enabled_entries = list_track_a_templates(
+            settings,
+            enabled_only=True,
+            include_path=True,
+            template_storage=template_storage,
+        )
+        tpl_entry = (
+            _select_track_a_template(enabled_entries, project, requested_template_id=tpl_id)
+            if tpl_id and any(str(e.get("id") or "").strip() == tpl_id for e in enabled_entries)
+            else None
+        )
+        if tpl_entry is None:
+            all_entries = (
+                list_track_a_templates(
+                    settings,
+                    enabled_only=False,
+                    include_path=True,
+                    template_storage=template_storage,
+                )
+                if tpl_id or not enabled_entries
+                else enabled_entries
+            )
+            tpl_entry = (
+                _select_track_a_template(all_entries, project, requested_template_id=tpl_id)
+                if tpl_id
+                else _select_track_a_template(enabled_entries or all_entries, project)
+            )
         if not tpl_entry:
             return None
         tpl_path = Path(str(tpl_entry.get("path") or ""))
@@ -745,7 +826,11 @@ def _default_storyboard_generator(
 
         all_beats = [b for b in (scenario.get("beats") or []) if isinstance(b, dict)]
         gap_idx = next(
-            (i for i, b in enumerate(all_beats) if str(b.get("role") or "").lower() == "silence_gap"),
+            (
+                i
+                for i, b in enumerate(all_beats)
+                if _is_pause_or_empty_beat(b)
+            ),
             None,
         )
         if gap_idx is not None:
@@ -755,8 +840,20 @@ def _default_storyboard_generator(
                 b
                 for b in all_beats
                 if str(b.get("role") or "").lower() not in {"silence_gap", "source", "payoff", "cta"}
+                and not _is_pause_or_empty_beat(b)
             ]
-        raw_pre_caps = [_safe_beat_caption(b) for b in pre_gap_beats]
+        raw_pre_caps: List[str] = []
+        for b in pre_gap_beats:
+            cues_list = b.get("caption_cues")
+            if isinstance(cues_list, list) and any(str(c or "").strip() for c in cues_list):
+                for c in cues_list:
+                    cleaned = _clean_caption_display(c)
+                    if cleaned and not _is_internal_id(cleaned):
+                        raw_pre_caps.append(cleaned)
+            else:
+                cap = _safe_beat_caption(b)
+                if cap:
+                    raw_pre_caps.append(cap)
         default_hook_caps = [
             _clean_caption_display(x) for x in (tpl_entry.get("default_hook_captions") or []) if str(x).strip()
         ]
@@ -804,6 +901,7 @@ def _default_storyboard_generator(
                     "beat_order": idx,
                     "image_url": url,
                     "caption": cut_captions[idx - 1],
+                    "object_key": obj_key,
                 }
             )
         return frames
@@ -824,15 +922,40 @@ def _default_storyboard_generator(
             / scenario["scenario_id"]
         )
         frames: List[Dict[str, Any]] = []
-        hook_beats = [b for b in scenario.get("beats") or [] if b.get("role") != "silence_gap"][:3]
+        hook_beats = [
+            b
+            for b in (scenario.get("beats") or [])
+            if isinstance(b, dict) and not _is_pause_or_empty_beat(b)
+        ][:3]
         for beat in hook_beats:
             order = int(beat.get("order") or len(frames) + 1)
             img_path = out_dir / f"frame_{order:02d}.png"
-            prompt = (
-                f"{beat.get('visual', 'Clean storyboard scene')}. "
-                f"Style: {visual_style}. Zero readable text, no subtitles, no watermarks."
+            obj_key = (
+                f"projects/{project['project_id']}/storyboards/"
+                f"{scenario['scenario_id']}/frame_{order:02d}.png"
             )
-            res = provider.generate_reference_image(prompt, img_path, skip_existing=True)
+            layout: Optional[Path] = None
+            if str(scenario.get("type") or "").upper() == "C":
+                # C: 요청 화풍(클레이 등)과 무관하게 실사 한 장. 블록아웃을 고른 장면은 그 구도로 그린다
+                prompt = f"{beat.get('visual', 'A product on a desk')}. {_C_STORYBOARD_STYLE}"
+                layout = _c_storyboard_layout(settings, beat)
+                if layout is not None:
+                    refine = str(beat.get("first_frame_prompt") or "").strip()
+                    prompt = (
+                        "Use the attached rough gray-box 3D blockout only as the layout: keep exactly its camera angle, "
+                        f"framing and positions of objects. {refine} Scene: {prompt}"
+                    )
+            else:
+                prompt = (
+                    f"{beat.get('visual', 'Clean storyboard scene')}. "
+                    f"Style: {visual_style}. Zero readable text, no subtitles, no watermarks."
+                )
+            if layout is not None:
+                res = provider.generate_reference_image(
+                    prompt, img_path, skip_existing=True, aspect_ratio="9:16", anchor_paths=[layout]
+                )
+            else:
+                res = provider.generate_reference_image(prompt, img_path, skip_existing=True)
             if project_store is not None:
                 from .usage_telemetry import record_usage_safe
 
@@ -850,11 +973,8 @@ def _default_storyboard_generator(
                     media_qty=1.0,
                     cache_hit=bool(getattr(res, "skipped", False)),
                     latency_ms=int(float(getattr(res, "elapsed_sec", 0.0) or 0.0) * 1000),
+                    metadata={"prompt": prompt[:500], "object_key": obj_key},
                 )
-            obj_key = (
-                f"projects/{project['project_id']}/storyboards/"
-                f"{scenario['scenario_id']}/frame_{order:02d}.png"
-            )
             storage.upload_file(img_path, obj_key)
             url = resolve_media_url(obj_key, storage=storage, settings=settings) or obj_key
             frames.append(
@@ -862,6 +982,7 @@ def _default_storyboard_generator(
                     "beat_order": order,
                     "image_url": url,
                     "caption": _safe_beat_caption(beat),
+                    "object_key": obj_key,
                 }
             )
         return frames
@@ -918,6 +1039,7 @@ def build_projects_router(
     pipeline: ProductionPipeline,
     executor: ThreadPoolExecutor,
     *,
+    template_storage: Optional[StorageBackend] = None,
     google_token_verifier: Optional[GoogleTokenVerifier] = None,
     scenario_generator: Optional[ScenarioGenerator] = None,
     storyboard_generator: Optional[StoryboardGenerator] = None,
@@ -926,17 +1048,33 @@ def build_projects_router(
 ) -> APIRouter:
     """Build `/v1/auth/*`, `/v1/billing/*`, `/v1/hook-types`, and `/v1/projects/*` routes."""
     router = APIRouter()
-    hooks = hook_pipeline or HookPipeline(settings, project_store, job_store, storage)
+    hooks = hook_pipeline or HookPipeline(
+        settings, project_store, job_store, storage, template_storage=template_storage
+    )
     verify_google = google_token_verifier or verify_google_id_token
-    gen_scenarios = scenario_generator or _default_scenario_generator(settings)
+    gen_scenarios = scenario_generator or _default_scenario_generator(
+        settings, template_storage=template_storage
+    )
     if storyboard_generator is not None:
         gen_storyboard = storyboard_generator
     elif getattr(settings, "hook_media_engine", "gemini") == "selfhosted":
-        gen_storyboard = _selfhosted_storyboard_generator(settings, storage, _default_storyboard_generator(
-            settings, storage, project_store=project_store
-        ))
+        gen_storyboard = _selfhosted_storyboard_generator(
+            settings,
+            storage,
+            _default_storyboard_generator(
+                settings,
+                storage,
+                project_store=project_store,
+                template_storage=template_storage,
+            ),
+        )
     else:
-        gen_storyboard = _default_storyboard_generator(settings, storage, project_store=project_store)
+        gen_storyboard = _default_storyboard_generator(
+            settings,
+            storage,
+            project_store=project_store,
+            template_storage=template_storage,
+        )
     paddle = paddle_client or HttpxPaddleApiClient(settings)
     env_internal_emails = {
         e.strip().lower() for e in (settings.internal_test_emails or "").split(",") if e.strip()
@@ -972,6 +1110,8 @@ def build_projects_router(
             resets_at=resets,
         )
 
+    ensured_users: Set[str] = set()
+
     def require_user(
         request: Request,
         authorization: Optional[str] = Header(default=None),
@@ -988,9 +1128,17 @@ def build_projects_router(
                 "로그인이 필요합니다. Google 계정으로 로그인해 주세요.",
             )
         try:
-            return verify_session_token(token, settings.session_secret)
+            user = verify_session_token(token, settings.session_secret)
         except AuthenticationError as exc:
             raise _api_error(status.HTTP_401_UNAUTHORIZED, "UNAUTHORIZED", str(exc)) from exc
+        # 세션만 있고 users 행이 없으면(로그인 유지 중 DB 가 새로 시작된 경우) 이름을 채운다. 프로세스당 사용자별 한 번
+        if user.user_id not in ensured_users:
+            try:
+                project_store.ensure_user(user)
+                ensured_users.add(user.user_id)
+            except Exception as exc:  # 이름 채우기 실패로 요청을 막지 않는다
+                logging.getLogger(__name__).warning("users 행을 채우지 못했습니다 (%s): %s", user.user_id, exc)
+        return user
 
     def _get_owned_project(project_id: str, user: AuthenticatedUser) -> Dict[str, Any]:
         proj = project_store.get_project(project_id, user_id=user.user_id)
@@ -1014,7 +1162,9 @@ def build_projects_router(
         project: Optional[Dict[str, Any]] = None,
     ) -> Optional[Path]:
         """Resolve a pre-prepared Track A opener MP4 from manifest, URLs, dir, or defaults."""
-        all_entries = _load_track_a_manifest_entries(settings, enabled_only=False)
+        all_entries = _load_track_a_manifest_entries(
+            settings, enabled_only=False, template_storage=template_storage
+        )
         if template_id:
             for entry in all_entries:
                 if entry.get("id") == template_id:
@@ -1210,7 +1360,7 @@ def build_projects_router(
                     remapped.append(item)
             spec["captions"] = remapped
 
-        manifest_entries = _load_track_a_manifest_entries(settings)
+        manifest_entries = _load_track_a_manifest_entries(settings, template_storage=template_storage)
         tpl_id = spec.get("track_a_template_id")
         matched_entry = next(
             (e for e in manifest_entries if tpl_id and e.get("id") == tpl_id),
@@ -1720,13 +1870,25 @@ def build_projects_router(
                 continue
 
             video_url: Optional[str] = None
+            stored_thumb = r.get("thumbnail") if isinstance(r.get("thumbnail"), dict) else None
+            with_cover_ref = stored_thumb.get("video_with_cover_key") if stored_thumb else None
+            master_ref: Optional[str] = None
             jid = r.get("latest_job_id")
             if jid:
                 job = job_store.get_job(jid)
                 rendered = ((job or {}).get("artifacts") or {}).get("rendered") or []
                 if rendered and isinstance(rendered[0], dict):
-                    v_ref = rendered[0].get("master_mp4") or rendered[0].get("clean_mp4")
-                    video_url = resolve_media_url(v_ref, storage=storage, settings=settings)
+                    first_r = rendered[0]
+                    master_ref = (
+                        first_r.get("master_key")
+                        or first_r.get("master_mp4")
+                        or first_r.get("clean_key")
+                        or first_r.get("clean_mp4")
+                    )
+
+            v_ref = with_cover_ref or master_ref
+            if v_ref:
+                video_url = resolve_media_url(v_ref, storage=storage, settings=settings)
 
             thumb_url = _project_thumbnail_url(r)
             product_name = str((r.get("product") or {}).get("name") or "내 제품")
@@ -1766,6 +1928,16 @@ def build_projects_router(
         proj = _get_owned_project(project_id, user)
         target_types = list(dict.fromkeys(body.types or proj["selected_types"]))
         seen_ids = {s["scenario_id"] for s in project_store.list_scenarios(project_id)}
+        scenario_cap = int(getattr(settings, "max_scenarios_per_project", 0) or 0)
+        requested = max(1, int(body.count)) * max(1, len(target_types))
+        if scenario_cap > 0 and not _is_internal_user(user) and len(seen_ids) + requested > scenario_cap:
+            # 시안은 무료라 크레딧으로는 막히지 않는다. 모델 호출 전에 프로젝트당 횟수로 막는다.
+            raise _api_error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "SCENARIO_LIMIT_REACHED",
+                f"이 제품으로는 시나리오를 {scenario_cap}개까지 만들 수 있어요. 마음에 드는 것을 골라 주세요.",
+                {"limit": scenario_cap, "existing": len(seen_ids), "requested": requested},
+            )
         effective_provider, ab_override = _resolve_ab_request(
             settings,
             body,
@@ -1837,6 +2009,19 @@ def build_projects_router(
         scn = project_store.get_scenario(project_id, scenario_id)
         if not scn:
             raise _api_error(status.HTTP_404_NOT_FOUND, "SCENARIO_NOT_FOUND", "시나리오를 찾을 수 없습니다.")
+        # 그림 콘티는 사용자에게 무료지만 호출마다 이미지 모델 비용이 든다. 한 시나리오의 콘티는 한 번만 그리고,
+        # 같은 요청이 다시 오면(재시도·끊긴 요청 뒤 재요청) 저장된 그림을 돌려준다. 시나리오 상한과 합쳐
+        # 프로젝트당 콘티 생성 횟수가 묶인다. 내부 테스트 계정은 다시 그릴 수 있다.
+        stored_frames = [
+            f for f in (scn.get("storyboard_frames") or []) if isinstance(f, dict) and f.get("image_url")
+        ]
+        if stored_frames and not _is_internal_user(user):
+            return StoryboardResponse(
+                project_id=project_id,
+                scenario_id=scenario_id,
+                status=proj["status"],
+                frames=[StoryboardFrame(**f) for f in stored_frames],
+            )
         frames = gen_storyboard(proj, scn, body.visual_style)
         project_store.update_scenario_storyboard(project_id, scenario_id, frames)
         updated = project_store.update_project(project_id, status="STORYBOARD_READY")
@@ -2165,6 +2350,26 @@ def build_projects_router(
             "credits": wallet["credits"],
         }
 
+    @router.delete(
+        "/v1/projects/{project_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["Projects"],
+    )
+    def delete_project(
+        project_id: str,
+        user: AuthenticatedUser = Depends(require_user),
+    ) -> Response:
+        """내 영상에서 지우기: 만드는 중이면 먼저 멈추고(크레딧 환불은 생성 중단과 같다) 파일·기록을 모두 지운다."""
+        proj = _get_owned_project(project_id, user)
+        job = job_store.get_job(proj["latest_job_id"]) if proj.get("latest_job_id") else None
+        if (job and str(job.get("status") or "") in {"QUEUED", "RUNNING"}) or any(
+            hk.get("status") in {"queued", "running"} for hk in project_store.list_hooks_for_project(project_id)
+        ):
+            cancel_render(project_id, None, user)
+            proj = project_store.get_project(project_id) or proj
+        purge_project_data(proj, project_store, job_store, storage, settings)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     @router.get(
         "/v1/projects/{project_id}/deliverables",
         response_model=DeliverablesResponse,
@@ -2189,28 +2394,6 @@ def build_projects_router(
         arts = job.get("artifacts") or {}
         rendered = arts.get("rendered") or []
         first_r = rendered[0] if rendered else None
-        video = None
-        if first_r:
-            lufs_obj = first_r.get("lufs") or {}
-            master_ref = first_r.get("master_mp4")
-            clean_ref = first_r.get("clean_mp4")
-            srt_ref = first_r.get("srt")
-            video = DeliverableVideo(
-                stream_url=resolve_media_url(master_ref, storage=storage, settings=settings),
-                download_url=resolve_media_url(
-                    master_ref, storage=storage, settings=settings, download=True, filename="napda_master.mp4"
-                ),
-                clean_download_url=resolve_media_url(
-                    clean_ref, storage=storage, settings=settings, download=True, filename="napda_clean.mp4"
-                ),
-                srt_url=resolve_media_url(
-                    srt_ref, storage=storage, settings=settings, download=True, filename="napda_subtitles.srt"
-                ),
-                duration_sec=first_r.get("duration"),
-                width=1080,
-                height=1920,
-                lufs=lufs_obj.get("final_lufs"),
-            )
 
         thumbs = arts.get("thumbnails") or []
         thumb = None
@@ -2224,6 +2407,7 @@ def build_projects_router(
                 settings=settings,
                 scenario=scn,
                 job=job,
+                prepend_cover=False,  # 사용자가 고르기 전의 기본 썸네일: 영상에는 표지를 붙이지 않는다
             )
             project_store.update_project(project_id, thumbnail=stored_thumb)
         elif (
@@ -2246,8 +2430,48 @@ def build_projects_router(
                 badge=stored_thumb.get("badge"),
                 highlight_word=stored_thumb.get("highlight_word"),
                 style=normalize_thumbnail_style(stored_thumb.get("style")),
+                # 시안 미리보기만 채우는 재생성: 사용자가 이미 표지를 붙였을 때만 다시 붙인다
+                prepend_cover=bool(stored_thumb.get("video_with_cover_key")),
             )
             project_store.update_project(project_id, thumbnail=stored_thumb)
+
+        video = None
+        if first_r:
+            lufs_obj = first_r.get("lufs") or {}
+            master_ref = first_r.get("master_key") or first_r.get("master_mp4")
+            clean_ref = first_r.get("clean_key") or first_r.get("clean_mp4")
+            srt_ref = first_r.get("srt_key") or first_r.get("srt")
+            with_cover_ref = (
+                stored_thumb.get("video_with_cover_key")
+                if isinstance(stored_thumb, dict)
+                else None
+            )
+            active_video_ref = with_cover_ref or master_ref
+            raw_dur = first_r.get("duration")
+            extra_intro = (
+                float(stored_thumb.get("cover_intro_sec") or 0.0)
+                if with_cover_ref and isinstance(stored_thumb, dict)
+                else 0.0
+            )
+            effective_dur = (
+                round(float(raw_dur) + extra_intro, 3) if raw_dur is not None else None
+            )
+            video = DeliverableVideo(
+                stream_url=resolve_media_url(active_video_ref, storage=storage, settings=settings),
+                download_url=resolve_media_url(
+                    active_video_ref, storage=storage, settings=settings, download=True, filename="napda_master.mp4"
+                ),
+                clean_download_url=resolve_media_url(
+                    clean_ref, storage=storage, settings=settings, download=True, filename="napda_clean.mp4"
+                ),
+                srt_url=resolve_media_url(
+                    srt_ref, storage=storage, settings=settings, download=True, filename="napda_subtitles.srt"
+                ),
+                duration_sec=effective_dur,
+                width=1080,
+                height=1920,
+                lufs=lufs_obj.get("final_lufs"),
+            )
 
         if isinstance(stored_thumb, dict):
             t_key = stored_thumb.get("object_key")

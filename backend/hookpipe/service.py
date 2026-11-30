@@ -13,6 +13,7 @@ DB 갱신과 파일 올리기는 코어의 저장소 객체(project_store, job_s
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import random
 import shutil
@@ -22,7 +23,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .audio_mix import mix_bgm_and_sfx, resolve_audio_pack
 from .body import attach_body
+from .endcard import append_endcard, build_endcard_clip, extract_best_product_frame, render_packshot_png
 from .media import MediaTools, find_tools
 from .body_edit import ScriptWriter, body_cache_key, make_body
 from .selfhosted import SelfHostedMedia
@@ -49,6 +52,71 @@ def is_worker_scenario(scenario: Optional[Dict[str, Any]]) -> bool:
         return False
     spec = scenario.get("ad_spec") or {}
     return bool(scenario.get("beats")) and not spec.get("timeline")
+
+
+def _read_body_cta_badge(body_video: Path, product: Dict[str, Any]) -> str:
+    """본편 메타(body.json)의 script.cta_badge, 없으면 짧은 price_or_offer 또는 기본 CTA 문구를 돌려준다."""
+    meta_path = body_video.parent / "body.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            badge = str(((meta.get("script") or {}) if isinstance(meta, dict) else {}).get("cta_badge") or "").strip()
+            if badge:
+                return badge
+        except Exception:
+            pass
+    offer = str((product or {}).get("price_or_offer") or "").strip()
+    if offer and len(offer) <= 16:
+        return offer
+    return "프로필 링크에서 확인 →"
+
+
+def _pick_endcard_subhead(product: Dict[str, Any], cta_badge: str) -> str:
+    offer = str((product or {}).get("price_or_offer") or "").strip()
+    facts = [str(f).strip() for f in ((product or {}).get("verified_facts") or []) if str(f).strip()]
+    if offer and offer != cta_badge:
+        if facts and len(facts[0]) <= 26 and len(offer) <= 22:
+            return f"{facts[0]} · {offer}"
+        return offer
+    return facts[0] if facts else ""
+
+
+def _opening_callback_for_scenario(scenario: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Track A 직결 컷(AI 착지 장면 없음)일 때 본편 첫 문장에 넘길 반전 콜백 문구를 꺼낸다."""
+    if not scenario or str(scenario.get("type") or "").upper() != "A":
+        return None
+    spec = scenario.get("ad_spec") or {}
+    cb = str(spec.get("twist_callback_line") or "").strip()
+    if not cb:
+        return None
+    beats = [b for b in (scenario.get("beats") or []) if isinstance(b, dict)]
+    has_ai_landing = any(
+        not str(b.get("prebuilt_clip") or "").strip()
+        and not (
+            b.get("duration_sec") is not None
+            and float(b.get("duration_sec") or 0.0) < 1.0
+            and not str(b.get("narration") or "").strip()
+        )
+        for b in beats
+    )
+    return None if has_ai_landing else cb
+
+
+def _hook_lines_for_scenario(scenario: Optional[Dict[str, Any]]) -> List[str]:
+    """훅 내용을 장면 순서대로: 장면마다 대사와 화면. 본편이 이 내용을 바탕으로 이어서 말한다 (2026-11-30)."""
+    beats = [b for b in ((scenario or {}).get("beats") or []) if isinstance(b, dict)]
+    beats.sort(key=lambda b: b["order"] if isinstance(b.get("order"), int) else 0)
+    lines: List[str] = []
+    for beat in beats:
+        narration = " ".join(str(beat.get("narration") or "").split())
+        visual = " ".join(str(beat.get("visual") or "").split())[:80]
+        if not narration and not visual:
+            continue
+        parts = [f'대사 "{narration}"' if narration else "대사 없음"]
+        if visual:
+            parts.append(f"화면: {visual}")
+        lines.append(" / ".join(parts))
+    return lines
 
 
 class HookPipeline:
@@ -271,6 +339,28 @@ class HookPipeline:
 
         return _cb
 
+    def _publish_usage_artifact(
+        self,
+        project_id: str,
+        stage: str,
+        step_name: str,
+        local_path: Path,
+    ) -> Optional[str]:
+        """중간 산출물(참고 이미지, 생성 클립, TTS 오디오)을 저장소에 올려 Admin 비용 매칭에서 바로 열 수 있게 한다."""
+        if not project_id or self.storage is None or not local_path.is_file():
+            return None
+        try:
+            digest = hashlib.sha256(local_path.read_bytes()).hexdigest()[:12]
+            safe_stage = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(stage or "artifact"))
+            safe_step = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(step_name or "step"))
+            suffix = local_path.suffix.lower() or ".bin"
+            key = f"projects/{project_id}/usage_artifacts/{safe_stage}/{safe_step}_{digest}{suffix}"
+            self.storage.upload_file(local_path, key)
+            return key
+        except Exception as exc:
+            logger.warning("비용 매칭 중간 산출물 업로드 실패 (%s/%s): %s", stage, step_name, exc)
+            return None
+
     def _render(
         self,
         project: Dict[str, Any],
@@ -289,8 +379,11 @@ class HookPipeline:
             # 자체 모델: 콘티 스틸컷을 첫 프레임으로 MiniMax 가 장면 클립을 만들고, 조립은 미리 만든 클립처럼 한다
             scenario = self._selfhosted_clips(project, scenario, job_id or out_dir.name, progress)
             refs = []
+            stills: Dict[int, Path] = {}
         else:
             refs = extract_reference_frames(clips, out_dir / "_work" / "refs", media) if clips else []
+            # Gemini 경로도 콘티 스틸컷에서 장면을 시작해, 사용자가 본 콘티와 최종 영상이 같게 한다
+            stills = self._storyboard_stills(scenario, out_dir / "_work" / "stills")
         self._raise_if_cancelled(job_id)
         return render_hook(
             scenario,
@@ -310,8 +403,40 @@ class HookPipeline:
                 hook_type=str(scenario.get("type") or "") or None,
                 job_id=job_id,
             ),
+            publish_artifact=lambda stage, step, path: self._publish_usage_artifact(
+                str(project["project_id"]), stage, step, path
+            ),
             cancel_event=cancel_event,
+            storyboard_stills=stills,
         )
+
+    def _storyboard_stills(self, scenario: Dict[str, Any], work_dir: Path) -> Dict[int, Path]:
+        """콘티 스틸컷을 내려받아 장면 번호 → 파일로 돌려준다. A 는 템플릿 클립을 쓰므로 비워 둔다.
+        못 받은 장면은 빠지고, 그 장면은 예전처럼 글과 참고 이미지로 만든다."""
+        if str(scenario.get("type") or "").upper() == "A":
+            return {}
+        stills: Dict[int, Path] = {}
+        for frame in scenario.get("storyboard_frames") or []:
+            if not isinstance(frame, dict) or not frame.get("object_key"):
+                continue
+            try:
+                order = int(frame.get("beat_order") or 0)
+            except (TypeError, ValueError):
+                continue
+            if order < 1:
+                continue
+            key = str(frame["object_key"])
+            dest = work_dir / f"still{order}{Path(key).suffix or '.png'}"
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.unlink(missing_ok=True)  # 콘티를 다시 그렸으면 새 그림을 쓴다
+                self.storage.download_file(key, dest)
+            except Exception as exc:
+                logger.warning("콘티 스틸컷을 받지 못했습니다 (%s): %s", key, exc)
+                continue
+            if dest.is_file() and dest.stat().st_size > 0:
+                stills[order] = dest
+        return stills
 
     def _selfhosted(self, scenario: Dict[str, Any]) -> bool:
         if getattr(self.settings, "hook_media_engine", "gemini") != "selfhosted":
@@ -397,16 +522,34 @@ class HookPipeline:
                 logger.warning("훅 파일을 저장소에 올리지 못했습니다 (%s): %s", key, exc)
         return keys
 
-    def _shared_body(self, project: Dict[str, Any], clips: List[Path], voice: Optional[str], job_id: str) -> Tuple[Path, Optional[Path], List[str]]:
-        """A·B·C 공용 본편. FR-009 결과(project.body)가 있으면 그것을, 없으면 촬영본으로 10초 본편을 만든다(한 번만)."""
+    def _shared_body(
+        self,
+        project: Dict[str, Any],
+        clips: List[Path],
+        voice: Optional[str],
+        job_id: str,
+        *,
+        opening_callback: Optional[str] = None,
+        hook_lines: Optional[List[str]] = None,
+    ) -> Tuple[Path, Optional[Path], List[str]]:
+        """A·B·C 공용 본편. FR-009 결과(project.body)가 있으면 그것을, 없으면 촬영본으로 10~15초 본편을 만든다.
+
+        Track A 직결 컷처럼 반전 콜백(opening_callback)이 지정된 경우에는 콜백별 캐시 키로 별도 본편을 만든다.
+        hook_lines(앞 훅의 나레이션)가 있으면 본편 첫 문장이 그 말을 이어받도록 훅별로 만든다 (대본 + 나레이션만 새로, 영상 모델 없음).
+        """
+        clean_cb = str(opening_callback or "").strip() or None
+        # A 직결 컷도 반전 콜백과 함께 훅 내용을 넘겨, 본편이 훅을 바탕으로 이어서 말하게 한다
+        hook = [str(t).strip() for t in (hook_lines or []) if str(t).strip()]
         body = project.get("body") or {}
         # FR-009 본편 (app/body_pipeline.py, POST /v1/projects/{id}/body) 의 manifest: object_keys.body_video / body_srt
         keys = body.get("object_keys") or {}
         body = {**body, "video_key": body.get("video_key") or keys.get("body_video"),
                 "srt_key": body.get("srt_key") or keys.get("body_srt")}
         project = {**project, "body": body}
-        given = body.get("video_path")
-        if not given and body.get("video_key"):
+        # 앞 훅의 말을 이어받는 본편은 훅마다 다르므로, 프로젝트에 저장된 본편을 그대로 쓰지 않는다
+        reuse_project_body = not hook and (clean_cb is None or str(body.get("opening_callback") or "").strip() == clean_cb)
+        given = body.get("video_path") if reuse_project_body else None
+        if reuse_project_body and not given and body.get("video_key"):
             dest = Path(self.settings.output_dir).resolve() / str(project["project_id"]) / "_renders" / job_id / "body_in.mp4"
             dest.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -417,15 +560,28 @@ class HookPipeline:
         if given and Path(given).is_file():
             return Path(given), self._body_srt(project, Path(given).parent), []
         project_id = str(project["project_id"])
-        key = body_cache_key(clips, project.get("product") or {}, self.settings, voice)
+        key = body_cache_key(
+            clips,
+            project.get("product") or {},
+            self.settings,
+            voice,
+            opening_callback=clean_cb,
+            hook_lines=hook,
+        )
         body_dir = Path(self.settings.output_dir).resolve() / project_id / "_body" / key
         body_settings = self.settings
         usage_cb = self._usage_cb(project, job_id=job_id)
-        if usage_cb is not None:
+        if usage_cb is not None or self.storage is not None:
             from .workers import _SettingsOverlay
 
-            body_settings = _SettingsOverlay(self.settings, _on_usage=usage_cb)
-        with self._lock(project_id, "_body"):
+            body_settings = _SettingsOverlay(
+                self.settings,
+                _on_usage=usage_cb,
+                _publish_artifact=lambda stage, step, path: self._publish_usage_artifact(
+                    project_id, stage, step, path
+                ),
+            )
+        with self._lock(project_id, f"_body:{key}" if (clean_cb or hook) else "_body"):
             made = make_body(
                 clips,
                 project.get("product") or {},
@@ -436,12 +592,29 @@ class HookPipeline:
                 writer=self._body_writer,
                 voice=voice,
                 subtitle_style=_subtitle_style(),
+                opening_callback=clean_cb,
+                hook_lines=hook,
             )
-        for name in ("body.mp4", "body.srt"):
+        uploaded_keys: Dict[str, str] = {}
+        for field_name, file_name in (("body_video", "body.mp4"), ("body_srt", "body.srt")):
+            key_path = f"projects/{project_id}/body/{key}/{file_name}"
             try:
-                self.storage.upload_file(body_dir / name, f"projects/{project_id}/body/{key}/{name}")
+                self.storage.upload_file(body_dir / file_name, key_path)
+                uploaded_keys[field_name] = key_path
             except Exception as exc:
-                logger.warning("본편 파일을 저장소에 올리지 못했습니다 (%s): %s", name, exc)
+                logger.warning("본편 파일을 저장소에 올리지 못했습니다 (%s): %s", file_name, exc)
+        if clean_cb is None and uploaded_keys and not (project.get("body") or {}).get("object_keys"):
+            try:
+                self.project_store.update_project(
+                    project_id,
+                    body={
+                        "object_keys": uploaded_keys,
+                        "duration_sec": made.duration_sec,
+                        "script": made.script,
+                    },
+                )
+            except Exception as exc:
+                logger.warning("본편 메타데이터를 프로젝트에 저장하지 못했습니다 (%s): %s", project_id, exc)
         return made.video, made.srt, made.warnings
 
     def _body_srt(self, project: Dict[str, Any], work_dir: Path) -> Optional[Path]:
@@ -608,8 +781,13 @@ class HookPipeline:
 
             self._raise_if_cancelled(job_id)
             store.update_job(job_id, status="RUNNING", stage="BODY")
-            # 본편: A·B·C 공용 10초 편집본 (나레이션·자막 포함). 같은 프로젝트의 다른 유형 훅도 같은 본편을 쓴다
-            body_video, body_srt, body_warnings = self._shared_body(project, clips, voice, job_id)
+            # 본편: 10~15초 편집본 (나레이션·자막 포함). Track A 직결 컷이면 반전 콜백으로,
+            # 아니면 앞 훅의 나레이션을 이어받아 시작한다
+            opening_callback = _opening_callback_for_scenario(scenario)
+            body_video, body_srt, body_warnings = self._shared_body(
+                project, clips, voice, job_id, opening_callback=opening_callback,
+                hook_lines=_hook_lines_for_scenario(scenario),
+            )
             self._raise_if_cancelled(job_id)
             # 최종 파일은 작업마다 다른 폴더에 쓴다 (같은 훅으로 겹쳐 만들어도 서로 덮어쓰지 않는다)
             final_path = job_dir / "final.mp4"
@@ -623,6 +801,94 @@ class HookPipeline:
                 body_srt=body_srt,
             )
             joined.warnings = [*body_warnings, *joined.warnings]
+            self._raise_if_cancelled(job_id)
+
+            applied_endcard_sec = 0.0
+            if bool(getattr(self.settings, "hook_endcard_enabled", True)):
+                endcard_sec = max(1.2, min(3.5, float(getattr(self.settings, "hook_endcard_sec", 2.0) or 2.0)))
+                endcard_dir = job_dir / "_endcard"
+                try:
+                    media = self._media()
+                    product = project.get("product") or {}
+                    cta_badge = _read_body_cta_badge(body_video, product)
+                    product_name = str(product.get("name") or product.get("call_name") or "").strip() or "제품 확인하기"
+                    subhead = _pick_endcard_subhead(product, cta_badge)
+                    bg_frame = extract_best_product_frame(body_video, endcard_dir / "packshot_frame.png", media)
+                    card_png = render_packshot_png(
+                        bg_frame,
+                        product_name=product_name,
+                        subhead=subhead,
+                        cta_badge=cta_badge,
+                        out_png=endcard_dir / "packshot_card.png",
+                    )
+                    endcard_mp4 = build_endcard_clip(
+                        card_png,
+                        endcard_dir / "endcard.mp4",
+                        duration_sec=endcard_sec,
+                        tools=media,
+                    )
+                    new_dur = append_endcard(
+                        final_path,
+                        endcard_mp4,
+                        tools=media,
+                        tmp_dir=endcard_dir,
+                    )
+                    joined.duration_sec = round(new_dur, 3)
+                    applied_endcard_sec = endcard_sec
+                except Exception as exc:
+                    logger.warning("상업용 엔드카드 생성을 건너뛰고 기존 최종 영상을 사용합니다: %s", exc)
+                    joined.warnings.append(f"엔드카드 생성을 건너뛰었습니다: {exc}")
+                    applied_endcard_sec = 0.0
+            self._raise_if_cancelled(job_id)
+
+            try:
+                clip_audio_preserved = False
+                twist_sec: Optional[float] = None
+                ad_spec = scenario.get("ad_spec")
+                ad_spec_dict = ad_spec if isinstance(ad_spec, dict) else {}
+                hook_audio_mode = str(ad_spec_dict.get("hook_audio_mode") or "").strip().lower()
+                if not hook_audio_mode and any(
+                    isinstance(b, dict) and str(b.get("audio_mode") or "").strip().lower() == "template_native"
+                    for b in (scenario.get("beats") or [])
+                ):
+                    hook_audio_mode = "template_native"
+                render_meta_path = out_dir / "render_meta.json"
+                if render_meta_path.is_file():
+                    try:
+                        render_meta = json.loads(render_meta_path.read_text(encoding="utf-8"))
+                        clip_audio_preserved = bool(render_meta.get("clip_audio_preserved"))
+                        meta_audio_mode = str(render_meta.get("hook_audio_mode") or "").strip().lower()
+                        if meta_audio_mode:
+                            hook_audio_mode = meta_audio_mode
+                        raw_twist = render_meta.get("twist_sec")
+                        if raw_twist is not None:
+                            parsed_twist = float(raw_twist)
+                            if parsed_twist > 0.0:
+                                twist_sec = parsed_twist
+                    except Exception:
+                        clip_audio_preserved = False
+                        twist_sec = None
+                audio_pack = resolve_audio_pack(
+                    self.settings,
+                    self.template_storage,
+                    hook_type=str(scenario.get("type") or "A"),
+                    cache_dir=Path(self.settings.work_root).resolve().parent / "audio_cache",
+                )
+                mixed_lufs = mix_bgm_and_sfx(
+                    final_path,
+                    hook_sec=joined.hook_sec,
+                    twist_sec=twist_sec if twist_sec is not None else joined.hook_sec,
+                    tools=self._media(),
+                    pack=audio_pack,
+                    tmp_dir=job_dir / "_audio_mix",
+                    hook_bgm_db=-21.0 if clip_audio_preserved else -17.0,
+                    endcard_sec=applied_endcard_sec,
+                    skip_hook_bgm=(hook_audio_mode == "template_native"),
+                )
+                if mixed_lufs is not None:
+                    joined.lufs = mixed_lufs
+            except Exception as exc:
+                logger.warning("배경음·효과음 3-Bus 믹싱을 건너뛰고 나레이션 단독본을 사용합니다: %s", exc)
             self._raise_if_cancelled(job_id)
 
             # 저장소 키 (팀 합의 2026-11-27): projects/{project_id}/renders/{job_id}/{master.mp4|clean.mp4|final.srt}
@@ -640,6 +906,18 @@ class HookPipeline:
             }
             entry["clean_key"] = entry["master_key"]
             entry["clean_mp4"] = entry["master_mp4"]
+            clean_frame_keys: List[str] = []
+            for idx, kf_path in enumerate(sorted(out_dir.glob("clean_kf_*.png"))[:4], start=1):
+                if not kf_path.is_file():
+                    continue
+                kf_key = f"{prefix}/clean_kf_{idx:02d}.png"
+                try:
+                    self.storage.upload_file(kf_path, kf_key)
+                    clean_frame_keys.append(kf_key)
+                except Exception as exc:
+                    logger.warning("자막 없는 훅 키프레임을 저장소에 올리지 못했습니다 (%s): %s", kf_key, exc)
+            if clean_frame_keys:
+                entry["clean_frame_keys"] = clean_frame_keys
             srt_path = final_path.with_suffix(".srt")
             if srt_path.is_file():
                 entry["srt_key"] = f"{prefix}/final.srt"

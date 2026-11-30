@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     cors_origins: str = "https://napda.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
     retention_ttl_days: int = 7
     daily_render_limit: int = 3
+    # 무료 시안(시나리오)의 프로젝트당 상한. 사용자는 무료지만 회사는 호출마다 모델 비용을 내므로 무한 반복을 막는다.
+    max_scenarios_per_project: int = 12
     max_upload_file_bytes: int = 100 * 1024 * 1024
     min_upload_total_sec: float = 5.0
     max_upload_total_sec: float = 90.0
@@ -100,8 +102,15 @@ class Settings(BaseSettings):
     hook_worker_mode: Literal["auto", "off"] = "auto"  # auto: 작업자 호출, 실패하면 planner-api
     hook_workers_dir: str = str(_PROD_ROOT / "bridge-dev")
     hook_assets_dir: str = str(_PROD_ROOT / "data" / "hook_assets")  # 미리 만든 훅 영상(prebuilt_clip)을 두는 곳
-    # A 유형: template(앞부분은 미리 만든 템플릿, 착지 장면만 생성. 템플릿이 없으면 realtime 으로) | realtime
+    # A 유형: template(앞부분은 미리 만든 템플릿. hook_a_ai_landing=False 면 바로 촬영본 본편으로 컷) | realtime
     hook_a_mode: Literal["template", "realtime"] = "template"
+    # False(기본): 템플릿(8~10초)+0.3초 정지 후 바로 실제 업로드 촬영본(body.mp4)으로 컷. True: 3.5~4.5초 AI 착지 클립 추가.
+    hook_a_ai_landing: bool = False
+    # Track A 3단계 오케스트레이터 모델: 기획/비평은 Neon, 포맷·수정·실행은 Hydrogen(hook_worker_llm)
+    hook_planner_llm: str = "gemini-4-neon"
+    hook_critic_llm: str = "gemini-4-neon"
+    llm_thinking_budget: int = 1024
+    llm_thinking_level: str = "LOW"
     # A 템플릿 위치: "storage:<경로>" 면 서버 저장소(R2)의 그 경로, 아니면 로컬 폴더. 형식은 hookpipe/a_templates.py
     hook_a_templates: str = "storage:templates/a"
     # A 템플릿 전용 비공개 Cloudflare R2 (비우면 위 메인 STORAGE_BACKEND 를 그대로 사용)
@@ -111,6 +120,10 @@ class Settings(BaseSettings):
     hook_a_r2_access_key_id: Optional[str] = None
     hook_a_r2_secret_access_key: Optional[str] = None
     hook_a_r2_prefix: str = ""
+    hook_bgm_enabled: bool = True
+    hook_endcard_enabled: bool = True
+    hook_endcard_sec: float = 2.0
+    hook_audio_location: str = "storage:assets/audio"
     hook_worker_timeout_sec: float = 900.0
     # 시나리오 작업자의 글 모델을 Gemini 로 바꾼다 (예: gemini-4-hydrogen). 비우면 각 트랙 기본(Claude).
     # B 는 B_LLM 스위치로, C 는 hookpipe 가 같은 프롬프트·스키마로 Gemini 를 부른다. A 는 Claude 전용이라 그대로.
@@ -130,8 +143,10 @@ class Settings(BaseSettings):
     hook_clip_resolution: str = "720p"
     hook_max_clip_sec_per_hook: int = 45  # 훅 하나에서 영상 모델에 요청하는 클립 길이 합 상한(과금 방어)
     body_max_sec: float = 60.0
-    body_target_sec: float = 10.0  # A·B·C 공용 본편 길이 (팀 결정 2026-11-27)
+    body_target_sec: float = 10.0  # 본편 최소 길이 (팀 결정 2026-11-27)
+    body_max_target_sec: float = 15.0  # 본편 최대 길이: 나레이션이 길면 여기까지 늘린다 (2026-11-29)
     body_llm: str = "gemini-4-hydrogen"  # 본편 대본·컷 고르기 (촬영본 프레임을 보는 글 모델)
+    body_frame_count: int = 3  # 본편 LLM 에 보내는 대표 프레임 수 (기본 3장: 20%/50%/80%)
     ffmpeg_bin: Optional[str] = None
     ffprobe_bin: Optional[str] = None
 

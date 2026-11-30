@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TYPICAL_RENDER_LABEL } from './GeneratingScreen';
 import {
   Badge,
   Button,
@@ -45,12 +46,13 @@ export interface UploadVideoScreenProps {
   onVoiceChange?: (id: string) => void;
 }
 
+// 실측(staging, 2026-11-29): B안 렌더 9분 10초, A안 풀 사이클 평균 494초. 단계별 시간은 재지 않아 적지 않는다.
 const SAMPLE_ESTIMATE = {
-  total: '약 2~3분',
+  total: TYPICAL_RENDER_LABEL,
   stages: [
-    { label: '훅 영상 뽑기', time: '1~2분' },
-    { label: '본편에 이어 붙이기', time: '30초' },
-    { label: '자막·마무리', time: '30초' },
+    { label: '훅 영상 뽑기', time: '가장 오래 걸려요' },
+    { label: '본편에 이어 붙이기', time: '금방' },
+    { label: '자막·마무리', time: '금방' },
   ],
 };
 
@@ -103,7 +105,7 @@ export function UploadVideoScreen({
       </span>
     );
   } else if (cost === undefined) {
-    summary = <span>{estimate.total}이면 나와요</span>;
+    summary = <span>{estimate.total} 걸려요</span>;
   } else {
     summary = (
       <span className="n-cost">

@@ -12,7 +12,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Optional, Tuple
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from fastapi import HTTPException, Response, status
 
@@ -149,6 +149,57 @@ def extract_object_key(ref: Optional[str], storage: StorageBackend) -> Optional[
         return None
 
 
+def _extract_presigned_s3_object_key(
+    val: str,
+    storage: StorageBackend,
+    settings: Settings,
+) -> Optional[str]:
+    """Extract and sanitize relative object_key from a presigned S3/R2 URL matching configured bucket."""
+    if settings.storage_backend not in ("s3", "r2") or isinstance(storage, LocalStorageBackend):
+        return None
+
+    parsed = urlparse(val)
+    query_params = {k.lower(): v for k, v in parse_qs(parsed.query).items()}
+    signing_markers = {"x-amz-signature", "x-amz-algorithm", "signature"}
+    if not any(marker in query_params for marker in signing_markers):
+        return None
+
+    bucket = str(getattr(storage, "bucket", None) or getattr(settings, "s3_bucket", None) or "").strip()
+    prefix = str(getattr(storage, "prefix", None) or getattr(settings, "s3_prefix", None) or "").strip("/")
+    endpoint_url = str(
+        getattr(getattr(getattr(storage, "client", None), "meta", None), "endpoint_url", None)
+        or getattr(settings, "s3_endpoint_url", None)
+        or ""
+    ).strip()
+
+    endpoint_host = (urlparse(endpoint_url).netloc or "").lower()
+    url_host = (parsed.netloc or "").lower()
+    raw_path = unquote(parsed.path or "").lstrip("/")
+
+    candidate: Optional[str] = None
+    if endpoint_host and url_host == endpoint_host and bucket and raw_path.startswith(bucket + "/"):
+        candidate = raw_path[len(bucket) + 1 :]
+    elif bucket and (
+        (endpoint_host and url_host == f"{bucket}.{endpoint_host}")
+        or (not endpoint_host and (url_host.startswith(f"{bucket}.s3.") or url_host == f"{bucket}.s3.amazonaws.com"))
+    ):
+        candidate = raw_path
+    elif bucket and raw_path.startswith(bucket + "/") and (
+        url_host.endswith(".r2.cloudflarestorage.com") or url_host.endswith(".amazonaws.com")
+    ):
+        candidate = raw_path[len(bucket) + 1 :]
+    else:
+        return None
+
+    if prefix and candidate.startswith(prefix + "/"):
+        candidate = candidate[len(prefix) + 1 :]
+
+    try:
+        return sanitize_object_key(candidate)
+    except ValueError:
+        return None
+
+
 def resolve_media_url(
     ref: Optional[str],
     *,
@@ -165,10 +216,15 @@ def resolve_media_url(
     val = ref.strip()
     if not val:
         return None
-    if val.startswith(("http://", "https://")):
-        return val
 
     ttl = max(60, int(expires_sec or getattr(settings, "media_url_ttl_sec", 3600)))
+
+    if val.startswith(("http://", "https://")):
+        s3_key = _extract_presigned_s3_object_key(val, storage, settings)
+        if s3_key is not None:
+            return storage.presign_download(s3_key, expires_sec=ttl)
+        return val
+
     key = extract_object_key(val, storage)
     if key is None:
         return val

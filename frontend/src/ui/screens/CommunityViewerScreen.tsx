@@ -57,7 +57,8 @@ export function CommunityViewerScreen({
   const [likeOverrides, setLikeOverrides] = useState<Record<string, boolean>>({});
   // 방금 좋아요를 누른 영상만 하트가 한 번 튄다
   const [poppingLikeId, setPoppingLikeId] = useState<string | null>(null);
-  const [isMuted, setIsMuted] = useState(true);
+  // 소리 켠 채로 시작한다. 브라우저가 소리 있는 자동 재생을 막으면 그때만 끄고 재생한다
+  const [isMuted, setIsMuted] = useState(false);
   const [pausedId, setPausedId] = useState<string | null>(null);
   const [isReporting, setIsReporting] = useState(initialIsReporting);
   const [isCommenting, setIsCommenting] = useState(false);
@@ -123,8 +124,12 @@ export function CommunityViewerScreen({
     videoRefs.current.forEach((video, id) => {
       video.muted = isMuted;
       if (id === activeId && pausedId !== id && !isSheetOpen) {
-        // 자동 재생이 막히면(브라우저 정책) 멈춘 채로 두고, 사용자가 눌러 재생한다
-        video.play().catch(() => setPausedId(id));
+        video.play().catch(() => {
+          // 소리 있는 자동 재생이 막히면(브라우저 정책) 소리를 끄고 다시 재생한다. 소리 아이콘으로 켤 수 있다
+          if (!video.muted) setIsMuted(true);
+          // 소리를 꺼도 막히면 멈춘 채로 두고, 사용자가 눌러 재생한다
+          else setPausedId(id);
+        });
       } else {
         video.pause();
       }
@@ -196,7 +201,7 @@ export function CommunityViewerScreen({
                       poster={video.thumbnailUrl}
                       aria-label={video.caption ?? video.productName}
                       loop
-                      muted
+                      muted={isMuted}
                       playsInline
                       preload={isActive ? 'auto' : 'metadata'}
                     />

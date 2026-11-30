@@ -1,4 +1,5 @@
 import { generateText, Output, type LanguageModel } from "ai";
+import { stepOptions } from "./llm.js";
 import {
   BridgePayoffSchema,
   type AbstractLaw,
@@ -47,13 +48,21 @@ export async function generateBridgeAndAssemble(
   law: AbstractLaw,
   model: LanguageModel,
   feedback?: string,
+  onUsage?: (usage: { inputTokens: number; outputTokens: number; ms: number }) => void,
 ): Promise<DraftScenario> {
+  const t0 = performance.now();
   const result = await generateText({
     model,
     system: BRIDGE_SYSTEM_PROMPT,
     prompt: buildBridgePrompt(hook, product, law, feedback),
     output: Output.object({ schema: BridgePayoffSchema }),
     maxOutputTokens: 4000,
+    providerOptions: stepOptions("bridge", "medium"),
+  });
+  onUsage?.({
+    inputTokens: result.usage?.inputTokens ?? 0,
+    outputTokens: result.usage?.outputTokens ?? 0,
+    ms: Math.round(performance.now() - t0),
   });
   const bridge = result.output;
 

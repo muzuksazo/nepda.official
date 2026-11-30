@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import uuid
@@ -17,6 +19,10 @@ from PIL import Image, ImageDraw
 from .config import Settings
 from .media_delivery import extract_object_key, thumbnail_object_key
 from .storage import StorageBackend
+
+logger = logging.getLogger("napda.thumbnail")
+
+COVER_INTRO_DURATION_SEC: float = 0.4
 
 EMOJI_RE = re.compile(
     "["
@@ -90,11 +96,55 @@ def _strip_emojis(text: str) -> str:
     return EMOJI_RE.sub("", str(text or "")).strip()
 
 
+HOOK_HEADLINE_LINE_MAX = 14
+
+
+def _split_headline(text: str) -> List[str]:
+    """한 줄이 길면 가운데에 가까운 띄어쓰기에서 두 줄로 나눈다."""
+    if len(text) <= HOOK_HEADLINE_LINE_MAX or " " not in text:
+        return [text]
+    words = text.split()
+    best: Optional[List[str]] = None
+    for cut in range(1, len(words)):
+        first, second = " ".join(words[:cut]), " ".join(words[cut:])
+        if best is None or abs(len(first) - len(second)) < abs(len(best[0]) - len(best[1])):
+            best = [first, second]
+    return best or [text]
+
+
+def hook_headline_lines(scenario: Optional[Dict[str, Any]]) -> List[str]:
+    """훅의 첫 문구(장면 순서대로 첫 자막, 없으면 첫 나레이션)를 썸네일 2줄로. 없으면 빈 목록."""
+    beats = [b for b in ((scenario or {}).get("beats") or []) if isinstance(b, dict)]
+    beats.sort(key=lambda b: b["order"] if isinstance(b.get("order"), int) else 0)
+    for field in ("caption", "narration"):
+        for beat in beats:
+            raw = beat.get(field)
+            if field == "caption" and not str(raw or "").strip():
+                cues = beat.get("caption_cues") or []
+                raw = cues[0] if cues else ""
+            text = str(raw or "").replace("\\n", "\n").replace("**", "")
+            lines = [_strip_emojis(ln) for ln in text.split("\n")]
+            lines = [" ".join(ln.split()) for ln in lines if ln.strip()]
+            if not lines:
+                continue
+            if len(lines) == 1:
+                lines = _split_headline(lines[0])
+            return lines[:2]
+    return []
+
+
 def default_headline_lines(
     project: Dict[str, Any],
     scenario: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
-    """Derive 2 concise Korean thumbnail headline lines without emojis."""
+    """Derive 2 concise Korean thumbnail headline lines without emojis.
+
+    훅 문구(첫 장면 자막 → 나레이션)를 먼저 쓴다. 썸네일은 영상의 훅을 보여 주는 자리라서다 (2026-11-29).
+    훅 문구가 없을 때만 예전처럼 제목·제품 정보로 만든다.
+    """
+    hook_lines = hook_headline_lines(scenario)
+    if hook_lines:
+        return hook_lines
     product = project.get("product") or {}
     name = _strip_emojis(str(product.get("name") or "제품 리뷰"))
     facts = [_strip_emojis(str(f)) for f in (product.get("verified_facts") or []) if _strip_emojis(str(f))]
@@ -202,6 +252,141 @@ def _resolve_local_from_ref(ref: Optional[str], dest_path: Path, storage: Storag
     return None
 
 
+def prepend_thumbnail_to_video(
+    cover_path: Path,
+    source_video: Path,
+    out_path: Path,
+    *,
+    duration_sec: float = COVER_INTRO_DURATION_SEC,
+    ffmpeg_bin: Optional[str] = None,
+) -> Path:
+    """Prepend a crisp cover PNG intro frame (`duration_sec`) onto `source_video` (1080x1920 30fps)."""
+    ffmpeg = (ffmpeg_bin or "").strip() or shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg binary is required to prepend cover thumbnail to video")
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        probe_candidate = Path(ffmpeg).with_name("ffprobe")
+        if probe_candidate.exists():
+            ffprobe = str(probe_candidate)
+
+    has_audio = False
+    if ffprobe:
+        probe_proc = subprocess.run(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "a",
+                "-show_entries",
+                "stream=index",
+                "-of",
+                "csv=p=0",
+                str(source_video),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        has_audio = probe_proc.returncode == 0 and bool((probe_proc.stdout or "").strip())
+
+    dur = max(0.1, float(duration_sec or COVER_INTRO_DURATION_SEC))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if has_audio:
+        filter_complex = (
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v0];"
+            "[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v1];"
+            "[1:a]aformat=sample_rates=48000:channel_layouts=stereo[a0];"
+            "[2:a]aformat=sample_rates=48000:channel_layouts=stereo[a1];"
+            "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]"
+        )
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-loop",
+            "1",
+            "-t",
+            f"{dur:.3f}",
+            "-framerate",
+            "30",
+            "-i",
+            str(cover_path),
+            "-f",
+            "lavfi",
+            "-t",
+            f"{dur:.3f}",
+            "-i",
+            "anullsrc=r=48000:cl=stereo",
+            "-i",
+            str(source_video),
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[v]",
+            "-map",
+            "[a]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(out_path),
+        ]
+    else:
+        filter_complex = (
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v0];"
+            "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v1];"
+            "[v0][v1]concat=n=2:v=1:a=0[v]"
+        )
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-loop",
+            "1",
+            "-t",
+            f"{dur:.3f}",
+            "-framerate",
+            "30",
+            "-i",
+            str(cover_path),
+            "-i",
+            str(source_video),
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(out_path),
+        ]
+
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    if proc.returncode != 0 or not out_path.is_file():
+        raise RuntimeError(f"ffmpeg failed prepending thumbnail cover: {(proc.stderr or proc.stdout or '')[:400]}")
+    return out_path
+
+
 def generate_project_thumbnail(
     project: Dict[str, Any],
     *,
@@ -215,6 +400,7 @@ def generate_project_thumbnail(
     style: str = DEFAULT_THUMBNAIL_STYLE,
     source_image_key: Optional[str] = None,
     include_style_previews: bool = True,
+    prepend_cover: bool = True,
 ) -> Dict[str, Any]:
     """Build a 1080x1920 safe-zone validated cover PNG using `ad_thumbnail_builder.py`."""
     project_id = project["project_id"]
@@ -231,18 +417,34 @@ def generate_project_thumbnail(
         if explicit is not None:
             local_candidates.append(explicit)
 
-    # Prefer clean_mp4 (subtitle/watermark-free) BEFORE master_mp4 for crisp cover keyframes
+    # Prefer subtitle-free sources BEFORE subtitled master.mp4
     rendered = ((job or {}).get("artifacts") or {}).get("rendered") or []
-    if rendered and isinstance(rendered[0], dict):
+    first_r = rendered[0] if rendered and isinstance(rendered[0], dict) else None
+    if first_r:
+        for idx, kf_ref in enumerate(first_r.get("clean_frame_keys") or [], start=1):
+            kf_local = _resolve_local_from_ref(kf_ref, cand_dir / f"clean_kf_{idx:02d}.png", storage)
+            if kf_local is not None:
+                local_candidates.append(kf_local)
+
+        master_refs = {first_r.get("master_key"), first_r.get("master_mp4")} - {None}
         v_local = None
-        for ref_key in ("clean_mp4", "master_mp4"):
-            cand_ref = rendered[0].get(ref_key)
-            if cand_ref:
+        for ref_key in ("clean_key", "clean_mp4"):
+            cand_ref = first_r.get(ref_key)
+            if cand_ref and cand_ref not in master_refs:
                 v_local = _resolve_local_from_ref(cand_ref, cand_dir / f"{ref_key}.mp4", storage)
                 if v_local is not None:
                     break
         if v_local is not None:
-            local_candidates.extend(extract_video_keyframes(v_local, cand_dir / "master_kf"))
+            local_candidates.extend(extract_video_keyframes(v_local, cand_dir / "clean_kf"))
+
+    # Check storyboard frames (subtitle-free generated images)
+    for idx, frame in enumerate((scenario or {}).get("storyboard_frames") or []):
+        if not isinstance(frame, dict):
+            continue
+        f_ref = frame.get("object_key") or frame.get("image_url")
+        f_local = _resolve_local_from_ref(f_ref, cand_dir / f"sb_{idx + 1:02d}.png", storage)
+        if f_local is not None:
+            local_candidates.append(f_local)
 
     # Check standalone body.mp4 keyframes
     body_obj = project.get("body") or {}
@@ -261,13 +463,17 @@ def generate_project_thumbnail(
         if c_local is not None:
             local_candidates.extend(extract_video_keyframes(c_local, cand_dir / f"up_kf_{idx + 1:02d}", fractions=(0.25, 0.70)))
 
-    # Check storyboard frames if local/stored
-    for idx, frame in enumerate((scenario or {}).get("storyboard_frames") or []):
-        if not isinstance(frame, dict):
-            continue
-        f_local = _resolve_local_from_ref(frame.get("image_url"), cand_dir / f"sb_{idx + 1:02d}.png", storage)
-        if f_local is not None:
-            local_candidates.append(f_local)
+    # Last-resort fallback: extract from subtitled master only if no subtitle-free candidate existed
+    if not local_candidates and first_r:
+        m_local = None
+        for ref_key in ("master_key", "master_mp4"):
+            cand_ref = first_r.get(ref_key)
+            if cand_ref:
+                m_local = _resolve_local_from_ref(cand_ref, cand_dir / f"{ref_key}.mp4", storage)
+                if m_local is not None:
+                    break
+        if m_local is not None:
+            local_candidates.extend(extract_video_keyframes(m_local, cand_dir / "master_kf"))
 
     # Deduplicate candidate files and ensure at least 1 background exists
     unique_cands: List[Path] = []
@@ -366,6 +572,30 @@ def generate_project_thumbnail(
     cover_key = thumbnail_object_key(project_id, thumb_id, "cover.png")
     storage.upload_file(cover_path, cover_key)
 
+    video_with_cover_key: Optional[str] = None
+    cover_intro_sec: Optional[float] = None
+    # prepend_cover=False: 사용자가 아직 썸네일을 고르지 않은 자동 기본 썸네일. 이미지(목록·미리보기)만 만들고
+    # 영상 앞 표지는 붙이지 않는다. 표지는 사용자가 8/8 에서 시안·글자를 정했을 때(POST /thumbnail)만 붙인다.
+    if prepend_cover and rendered and isinstance(rendered[0], dict):
+        master_ref = rendered[0].get("master_key") or rendered[0].get("master_mp4")
+        if master_ref:
+            master_local = _resolve_local_from_ref(master_ref, work_dir / "master_src.mp4", storage)
+            if master_local is not None:
+                try:
+                    with_cover_path = prepend_thumbnail_to_video(
+                        cover_path,
+                        master_local,
+                        out_dir / "master_with_cover.mp4",
+                        duration_sec=COVER_INTRO_DURATION_SEC,
+                        ffmpeg_bin=settings.ffmpeg_bin,
+                    )
+                    cand_with_cover_key = thumbnail_object_key(project_id, thumb_id, "master_with_cover.mp4")
+                    storage.upload_file(with_cover_path, cand_with_cover_key)
+                    video_with_cover_key = cand_with_cover_key
+                    cover_intro_sec = COVER_INTRO_DURATION_SEC
+                except Exception as exc:
+                    logger.warning("Failed to prepend thumbnail to master video (%s): %s", project_id, exc)
+
     style_preview_keys: Dict[str, str] = {valid_style: cover_key}
     for st in sibling_styles:
         entry = rendered_by_id.get(f"preview_{st}")
@@ -379,6 +609,8 @@ def generate_project_thumbnail(
     return {
         "thumb_id": thumb_id,
         "object_key": cover_key,
+        "video_with_cover_key": video_with_cover_key,
+        "cover_intro_sec": cover_intro_sec,
         "safe_zone_1_1_ok": bool(thumb_info.get("safe_zone_ok", False)),
         "warnings": list(thumb_info.get("warnings") or []),
         "headline_lines": clean_lines,

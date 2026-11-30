@@ -511,6 +511,32 @@ textarea.n-input {
   color: #fff;
 }
 
+/* 썸네일이 재생 버튼일 때: 버튼 기본 모양을 지우고, 재생 원을 가운데에 크게 둔다(누를 수 있다는 신호) */
+.n-project__thumb--button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.n-project__thumb--button:disabled {
+  cursor: default;
+}
+
+.n-project__thumb--button:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.n-project__play--center {
+  top: 50%;
+  bottom: auto;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+
 .n-project__body {
   display: flex;
   flex: 1;

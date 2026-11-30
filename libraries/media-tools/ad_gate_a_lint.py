@@ -277,6 +277,10 @@ def run_lint(
     c7: List[str] = []
     referenced_fids: Set[str] = set()
     for usp in spec.get("usps") or []:
+        if not isinstance(usp, dict):
+            # 기획 단계가 USP 를 문장(str)으로만 줄 때가 있다. 근거 ID 가 없으므로 예외로 죽지 않고 위반으로 기록한다.
+            c7.append(f"USP '{str(usp)[:40]}' lacks verified fact_id")
+            continue
         fids = usp.get("fact_ids") or ([usp["fact_id"]] if usp.get("fact_id") else [])
         if not fids:
             c7.append(f"USP '{usp.get('title', '?')}' lacks verified fact_id")

@@ -48,6 +48,8 @@ export interface HomeScreenProps {
   onCreate?: () => void;
   onContinue?: (id: string) => void;
   onDownloadAgain?: (id: string) => void;
+  /** 완성 영상 카드의 썸네일을 눌러 바로 재생 */
+  onPlay?: (id: string) => void;
   /** 상단 이벤트 배너 (없으면 영역을 숨긴다) */
   banners?: BannerItem[];
   onBannerSelect?: (id: string) => void;
@@ -97,6 +99,7 @@ export function HomeScreen({
   onCreate,
   onContinue,
   onDownloadAgain,
+  onPlay,
   onSeeAllMyVideos,
   banners = [],
   onBannerSelect,
@@ -146,8 +149,12 @@ export function HomeScreen({
     const target = createRef.current;
     if (!target) return;
     const observer = new IntersectionObserver(([entry]) => {
-      const rootTop = entry.rootBounds?.top ?? 0;
-      setIsFabVisible(!entry.isIntersecting && entry.boundingClientRect.top < rootTop);
+      // 위로 나갔는지는 화면 중간을 기준으로 본다. 앱은 헤더 아래 영역만 스크롤돼서 버튼이 헤더 밑으로
+      // 사라지는 순간 위치가 아직 0보다 아래(0~20px)일 수 있다. 0을 기준으로 보면 그 프레임에 걸릴 때
+      // "아래로 나갔다"로 잘못 판정하고, 다시 보일 때까지 판정이 안 와서 + 버튼이 계속 안 뜬다.
+      const root = entry.rootBounds;
+      const middle = root ? root.top + root.height / 2 : window.innerHeight / 2;
+      setIsFabVisible(!entry.isIntersecting && entry.boundingClientRect.top < middle);
     });
     observer.observe(target);
     return () => observer.disconnect();
@@ -235,6 +242,7 @@ export function HomeScreen({
                     thumbnailUrl={p.thumbnailUrl}
                     actionLabel="다시 받기"
                     onAction={() => onDownloadAgain?.(p.id)}
+                    onPlay={onPlay ? () => onPlay(p.id) : undefined}
                   />
                 )),
               ]}

@@ -40,6 +40,8 @@ export interface ProjectCardProps {
   thumbnailUrl?: string;
   actionLabel: string;
   onAction?: () => void;
+  /** 완성 영상 카드의 썸네일(재생 표시)을 누르면 바로 재생 화면으로 간다. 없으면 썸네일은 그림일 뿐이다 */
+  onPlay?: () => void;
   /** 내 영상 "선택" 중: 카드 전체가 고르기 칸이 되고 행동 버튼은 잠긴다 */
   isSelecting?: boolean;
   isSelected?: boolean;
@@ -58,6 +60,7 @@ export function ProjectCard({
   thumbnailUrl,
   actionLabel,
   onAction,
+  onPlay,
   isSelecting = false,
   isSelected = false,
   onToggleSelect,
@@ -67,14 +70,25 @@ export function ProjectCard({
     <div className={`n-project-wrap${isSelecting ? ' is-selecting' : ''}${isSelected ? ' is-selected' : ''}`}>
       <Card padding={12}>
         <div className="n-project">
-          <div className={`n-project__thumb${thumbnailUrl ? '' : ' is-empty'}`} aria-hidden="true">
-            {thumbnailUrl ? <img src={thumbnailUrl} alt="" loading="lazy" decoding="async" /> : <Package size={24} />}
-            {isDone && thumbnailUrl ? (
-              <span className="n-project__play">
-                <Play size={12} fill="currentColor" />
+          {isDone && thumbnailUrl && onPlay ? (
+            // 재생 표시가 보이면 눌려야 한다: 썸네일 전체가 재생 버튼이다
+            <button
+              type="button"
+              className="n-project__thumb n-project__thumb--button"
+              aria-label={`${productName} 재생`}
+              disabled={isSelecting}
+              onClick={onPlay}
+            >
+              <img src={thumbnailUrl} alt="" loading="lazy" decoding="async" />
+              <span className="n-project__play n-project__play--center" aria-hidden="true">
+                <Play size={18} fill="currentColor" />
               </span>
-            ) : null}
-          </div>
+            </button>
+          ) : (
+            <div className={`n-project__thumb${thumbnailUrl ? '' : ' is-empty'}`} aria-hidden="true">
+              {thumbnailUrl ? <img src={thumbnailUrl} alt="" loading="lazy" decoding="async" /> : <Package size={24} />}
+            </div>
+          )}
 
           <div className="n-project__body">
             <Stack gap={2}>

@@ -289,53 +289,132 @@ def _storage_prefix(settings: Settings, template_storage: Optional[Any]) -> Opti
     return location[len("storage:") :].strip("/")
 
 
+def _normalize_audio_mode(raw: Any) -> str:
+    val = str(raw or "").strip().lower()
+    return "template_native" if val == "template_native" else "tts_narration"
+
+
+def _entries_from_catalog_payload(catalog: Dict[str, Any]) -> List[Dict[str, Any]]:
+    entries: List[Dict[str, Any]] = []
+    for tpl in catalog.get("templates") or []:
+        if not isinstance(tpl, dict):
+            continue
+        tid = str(tpl.get("template_id") or "").strip()
+        if not tid:
+            continue
+        beats = [b for b in (tpl.get("beats") or []) if isinstance(b, dict)]
+        first_clip = next(
+            (str(b.get("clip")).strip() for b in beats if str(b.get("clip") or "").strip()),
+            f"{tid}/beat_01.mp4",
+        )
+        dur = sum(float(b.get("duration_sec") or 0.0) for b in beats if b.get("clip"))
+        title = str(tpl.get("hook_title") or tid).strip()
+        beat_cues: List[str] = []
+        for b in beats:
+            raw_cues = b.get("caption_cues")
+            if isinstance(raw_cues, list) and raw_cues:
+                beat_cues.extend(str(c).strip() for c in raw_cues if str(c or "").strip())
+            elif str(b.get("caption") or "").strip():
+                beat_cues.append(str(b.get("caption")).strip())
+        rec: Dict[str, Any] = {
+            "id": tid,
+            "filename": f"{tid}.mp4",
+            "title": title,
+            "a_genre_archetype": str(tpl.get("genre") or DEFAULT_GENRE_ARCHETYPE).strip() or DEFAULT_GENRE_ARCHETYPE,
+            "tags": parse_tags_input(tpl.get("tags")),
+            "visual_summary": str(tpl.get("abstract_law") or title).strip(),
+            "default_hook_captions": beat_cues,
+            "audio_mode": _normalize_audio_mode(tpl.get("audio_mode")),
+            "burned_captions": parse_bool_input(tpl.get("burned_captions"), default=False),
+            "enabled": True,
+            "_clip_rel": first_clip.lstrip("/"),
+        }
+        if dur > 0:
+            rec["duration_sec"] = round(dur, 2)
+        entries.append(rec)
+    return entries
+
+
 def _hydrate_from_storage(
     managed_dir: Path,
     settings: Settings,
     template_storage: Optional[Any],
 ) -> bool:
-    """Hydrate managed_dir from remote R2 (`manifest.json` + clips) on cold start if available."""
+    """Hydrate managed_dir from remote R2 (`manifest.json` or `catalog.json` fallback + clips)."""
     prefix = _storage_prefix(settings, template_storage)
     if prefix is None:
         return False
-    manifest_key = f"{prefix}/manifest.json" if prefix else "manifest.json"
     managed_dir.mkdir(parents=True, exist_ok=True)
-    fd, tmp_str = tempfile.mkstemp(prefix=".hydrate_", suffix=".json", dir=str(managed_dir))
-    os.close(fd)
-    tmp_path = Path(tmp_str)
-    try:
-        template_storage.download_file(manifest_key, tmp_path)
-        raw = json.loads(tmp_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        logger.debug("Track A remote manifest hydration skipped (%s): %s", manifest_key, exc)
-        return False
-    finally:
-        tmp_path.unlink(missing_ok=True)
 
-    if not isinstance(raw, list):
+    def _download_json(key: str) -> Any:
+        fd, tmp_str = tempfile.mkstemp(prefix=".hydrate_", suffix=".json", dir=str(managed_dir))
+        os.close(fd)
+        tmp_path = Path(tmp_str)
+        try:
+            template_storage.download_file(key, tmp_path)
+            return json.loads(tmp_path.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            logger.debug("Track A remote hydration read skipped (%s): %s", key, exc)
+            return None
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    manifest_key = f"{prefix}/manifest.json" if prefix else "manifest.json"
+    raw = _download_json(manifest_key)
+    raw_list = raw if isinstance(raw, list) else None
+    if raw_list is None:
+        catalog_key = f"{prefix}/catalog.json" if prefix else "catalog.json"
+        cat = _download_json(catalog_key)
+        if isinstance(cat, dict):
+            raw_list = _entries_from_catalog_payload(cat)
+    if not raw_list:
         return False
 
     hydrated: List[Dict[str, Any]] = []
-    for item in raw:
+    for item in raw_list:
         if not isinstance(item, dict):
             continue
         tid = str(item.get("id") or "").strip()
         fname = Path(str(item.get("filename") or (f"{tid}.mp4" if tid else ""))).name
         if not tid or not fname:
             continue
+        clip_rel = str(item.get("_clip_rel") or f"{tid}/beat_01.mp4").lstrip("/")
         dst_mp4 = (managed_dir / fname).resolve()
         if not dst_mp4.is_file():
-            clip_key = f"{prefix}/{tid}/beat_01.mp4" if prefix else f"{tid}/beat_01.mp4"
+            clip_key = f"{prefix}/{clip_rel}" if prefix else clip_rel
             try:
                 template_storage.download_file(clip_key, dst_mp4)
             except Exception as exc:
                 logger.warning("Failed to hydrate Track A clip %s: %s", clip_key, exc)
-        rec = dict(item)
+        rec = {k: v for k, v in item.items() if k != "_clip_rel"}
         rec["filename"] = fname
         rec.setdefault("enabled", True)
         hydrated.append(rec)
+    if not hydrated:
+        return False
     _write_manifest_atomic(managed_dir, hydrated)
     return True
+
+
+def _clean_caption_cue(raw: str, fallback: str) -> str:
+    cleaned = str(raw or "").replace("**", "").strip()
+    lines = [ln.strip()[:22] for ln in cleaned.splitlines() if ln.strip()][:2]
+    return "\n".join(lines) or fallback[:22]
+
+
+def _captions_to_narration(captions: List[str], fallback: str) -> str:
+    parts: List[str] = []
+    for raw in captions:
+        text = re.sub(r"\s+", " ", str(raw or "").replace("**", "")).strip()
+        if not text:
+            continue
+        if text[-1] not in {",", ".", "?", "!", "…"}:
+            text = f"{text}."
+        parts.append(text)
+    if parts:
+        return " ".join(parts)
+    clean_fallback = re.sub(r"\s+", " ", str(fallback or "").replace("**", "")).strip()
+    return clean_fallback
 
 
 def _build_catalog_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -344,32 +423,43 @@ def _build_catalog_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     title = str(entry.get("title") or tid).strip()
     summary = str(entry.get("visual_summary") or title).strip()
     genre = str(entry.get("a_genre_archetype") or DEFAULT_GENRE_ARCHETYPE).strip() or DEFAULT_GENRE_ARCHETYPE
+    tags = parse_tags_input(entry.get("tags"))
     captions = parse_captions_input(entry.get("default_hook_captions"))
-    raw_caption = (captions[0] if captions else title).replace("**", "").strip()
-    cap_lines = [ln.strip()[:22] for ln in raw_caption.splitlines() if ln.strip()][:2]
-    caption = "\n".join(cap_lines) or title[:22]
+    caption_cues = [_clean_caption_cue(c, title) for c in captions] if captions else [_clean_caption_cue(title, title)]
+    caption = caption_cues[0]
+    audio_mode = _normalize_audio_mode(entry.get("audio_mode"))
+    burned_captions = parse_bool_input(entry.get("burned_captions"), default=False)
+    narration = "" if audio_mode == "template_native" else _captions_to_narration(captions, title)
     return {
         "template_id": tid,
         "abstract_law": summary,
         "genre": genre,
         "hook_title": title,
+        "tags": tags,
+        "audio_mode": audio_mode,
+        "burned_captions": burned_captions,
+        "duration_sec": dur,
         "beats": [
             {
                 "order": 1,
                 "role": "어긋난 시작",
                 "duration_sec": dur,
                 "visual": summary,
-                "narration": "",
+                "narration": narration,
                 "caption": caption,
+                "caption_cues": caption_cues,
+                "shows_product": False,
                 "clip": f"{tid}/beat_01.mp4",
             },
             {
                 "order": 2,
                 "role": "패턴 인터럽트",
                 "duration_sec": 0.3,
+                "hold": True,
                 "visual": "정지",
                 "narration": "",
                 "caption": "",
+                "shows_product": False,
                 "clip": None,
             },
         ],
@@ -437,16 +527,31 @@ def _sync_to_storage(
                 continue
             is_enabled = parse_bool_input(entry.get("enabled"), default=True)
             dur = round(float(entry.get("duration_sec") or 0.0), 2)
-            # `hookpipe.a_templates` enforces total hook duration 15..20s with 3..7s landing + 0.3s pause.
+            # `hookpipe.a_templates` enforces total hook duration 8..16s (direct-cut) or 13..20s (AI landing) with 0.3s pause.
             if not is_enabled or dur < 7.7:
                 existing_by_id.pop(tid, None)
                 continue
+            built = _build_catalog_entry(entry)
             if tid in existing_by_id:
                 existing_tpl = existing_by_id[tid]
-                if upload_tid == tid and isinstance(existing_tpl.get("beats"), list) and existing_tpl["beats"]:
-                    existing_tpl["beats"][0]["duration_sec"] = dur
+                existing_tpl["audio_mode"] = built["audio_mode"]
+                existing_tpl["burned_captions"] = built["burned_captions"]
+                existing_tpl["duration_sec"] = built["duration_sec"]
+                existing_tpl["hook_title"] = built["hook_title"]
+                existing_tpl["tags"] = built["tags"]
+                existing_tpl["abstract_law"] = built["abstract_law"]
+                if isinstance(existing_tpl.get("beats"), list) and existing_tpl["beats"]:
+                    b0 = existing_tpl["beats"][0]
+                    if isinstance(b0, dict):
+                        b0["duration_sec"] = built["beats"][0]["duration_sec"]
+                        b0["visual"] = built["beats"][0]["visual"]
+                        b0["caption_cues"] = built["beats"][0]["caption_cues"]
+                        b0["caption"] = built["beats"][0]["caption"]
+                        b0["narration"] = built["beats"][0]["narration"]
+                else:
+                    existing_tpl["beats"] = built["beats"]
             else:
-                existing_by_id[tid] = _build_catalog_entry(entry)
+                existing_by_id[tid] = built
 
         updated_catalog = {
             "version": int(existing_catalog.get("version") or 1),
@@ -520,6 +625,8 @@ def _enrich_entry(raw: Dict[str, Any], managed_dir: Path) -> Optional[Dict[str, 
         "tags": parse_tags_input(raw.get("tags")),
         "visual_summary": str(raw.get("visual_summary") or "").strip(),
         "default_hook_captions": parse_captions_input(raw.get("default_hook_captions")),
+        "audio_mode": _normalize_audio_mode(raw.get("audio_mode")),
+        "burned_captions": parse_bool_input(raw.get("burned_captions"), default=False),
         "enabled": parse_bool_input(raw.get("enabled"), default=True),
         "video_url": f"/v1/admin/templates/track-a/{tid}/video",
         "path": str(video_path),
@@ -590,6 +697,8 @@ def create_track_a_template(
     tags: Any = None,
     visual_summary: str,
     default_hook_captions: Any = None,
+    audio_mode: Optional[str] = None,
+    burned_captions: Any = False,
     enabled: Any = True,
     template_storage: Optional[Any] = None,
 ) -> Dict[str, Any]:
@@ -613,6 +722,8 @@ def create_track_a_template(
     clean_genre = str(a_genre_archetype or DEFAULT_GENRE_ARCHETYPE).strip() or DEFAULT_GENRE_ARCHETYPE
     clean_tags = parse_tags_input(tags)
     clean_captions = parse_captions_input(default_hook_captions)
+    clean_audio_mode = _normalize_audio_mode(audio_mode)
+    is_burned_captions = parse_bool_input(burned_captions, default=False)
     is_enabled = parse_bool_input(enabled, default=True)
 
     managed_dir = resolve_managed_track_a_dir(settings)
@@ -660,6 +771,8 @@ def create_track_a_template(
             "tags": clean_tags,
             "visual_summary": clean_summary,
             "default_hook_captions": clean_captions,
+            "audio_mode": clean_audio_mode,
+            "burned_captions": is_burned_captions,
             "enabled": is_enabled,
         }
         raw_entries.append(new_raw)
@@ -748,6 +861,10 @@ def update_track_a_template(
             entry["visual_summary"] = clean_summary
         if "default_hook_captions" in updates and updates["default_hook_captions"] is not None:
             entry["default_hook_captions"] = parse_captions_input(updates["default_hook_captions"])
+        if "audio_mode" in updates and updates["audio_mode"] is not None:
+            entry["audio_mode"] = _normalize_audio_mode(updates["audio_mode"])
+        if "burned_captions" in updates and updates["burned_captions"] is not None:
+            entry["burned_captions"] = parse_bool_input(updates["burned_captions"], default=False)
         if "enabled" in updates and updates["enabled"] is not None:
             entry["enabled"] = parse_bool_input(updates["enabled"], default=True)
 

@@ -173,6 +173,47 @@ class RenderHook(unittest.TestCase):
             self.assertTrue([w for w in result.warnings if "미리 만든 영상을 써서 구도 참고 이미지를 쓰지 않았습니다" in w])
             self.assertTrue((root / "hook" / "hook.mp4").is_file())
 
+    def test_storyboard_still_is_the_first_frame_as_is(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            self._layout_image(root / "workers")
+            stills = {}
+            for order in (1, 2, 3):
+                stills[order] = root / "stills" / f"still{order}.png"
+                stills[order].parent.mkdir(parents=True, exist_ok=True)
+                run_ffmpeg(TOOLS, ["-f", "lavfi", "-i", "color=c=blue:s=360x640", "-frames:v", "1", str(stills[order])])
+            provider = FakeMediaProvider(TOOLS)
+            scenario = worker_scenario("B")
+            scenario["beats"][0]["first_frame_ref"] = "c/blockouts/desk.png"  # 콘티 스틸컷이 구도 참고보다 우선
+            result = render_hook(scenario, PRODUCT, root / "hook", provider=provider,
+                                 settings=_settings(hook_workers_dir=str(root / "workers")), tools=TOOLS,
+                                 storyboard_stills=stills)
+            # 스틸컷은 이미 실사라 이미지 모델로 고치지 않고, 톤 참고 이미지도 사지 않는다
+            self.assertEqual(provider.image_calls, [])
+            self.assertEqual(len(provider.video_calls), 3)
+            for call in provider.video_calls:
+                self.assertTrue(Path(call["first_frame_path"]).name.startswith("still"))
+                self.assertIn("starts from the provided first frame", call["prompt"])
+            self.assertEqual(provider.video_calls[0]["reference_paths"], [])
+            self.assertTrue((root / "hook" / "hook.mp4").is_file())
+            self.assertFalse([w for w in result.warnings if "구도 참고" in w])
+
+    def test_storyboard_still_is_skipped_for_prebuilt_beats(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            assets = root / "assets"
+            make_video(TOOLS, assets / "sh" / "clip1.mp4", seconds=3.0, audio=False)
+            still = root / "still1.png"
+            run_ffmpeg(TOOLS, ["-f", "lavfi", "-i", "color=c=blue:s=360x640", "-frames:v", "1", str(still)])
+            provider = FakeMediaProvider(TOOLS)
+            scenario = worker_scenario("B")
+            scenario["beats"][0]["prebuilt_clip"] = "sh/clip1.mp4"
+            render_hook(scenario, PRODUCT, root / "hook", provider=provider, settings=_settings(), tools=TOOLS,
+                        resolve_asset=lambda ref: (assets / ref) if (assets / ref).is_file() else None,
+                        storyboard_stills={1: still})
+            self.assertEqual(len(provider.video_calls), 2)
+            self.assertTrue(all(c["first_frame_path"] is None for c in provider.video_calls))
+
     def test_long_narration_extends_the_beat_instead_of_cutting_speech(self) -> None:
         with temporary_directory() as td:
             provider = FakeMediaProvider(TOOLS, seconds_per_char=0.3)  # 15자 안팎 → 4~5초 음성
@@ -398,14 +439,68 @@ class SharedBody(unittest.TestCase):
             self.assertTrue(again.reused)
             self.assertEqual((len(prompts), len(provider.tts_calls)), (1, 2))
 
-    def test_b_and_c_hooks_of_one_project_share_one_body(self) -> None:
+    def test_body_length_follows_narration_between_min_and_max(self) -> None:
+        with temporary_directory() as td:
+            root = Path(td)
+            clips = [make_video(TOOLS, root / "a.mp4", seconds=6.0, width=360, height=640)]
+            settings = _settings(body_target_sec=10.0, body_max_target_sec=15.0)
+            cases = ((0.09, 10.0), (0.22, None), (0.5, 15.0))  # 짧으면 10초, 중간이면 나레이션대로, 길면 15초
+            for index, (per_char, expected) in enumerate(cases):
+                provider = FakeMediaProvider(TOOLS, seconds_per_char=per_char)
+                made = make_body(clips, PRODUCT, root / f"body{index}", provider=provider, settings=settings,
+                                 tools=TOOLS, writer=fake_body_writer)
+                info = probe(TOOLS, made.video)
+                if expected is None:
+                    self.assertGreater(info.duration, 10.5)
+                    self.assertLess(info.duration, 14.5)
+                    self.assertEqual(made.script["tempo"], 1.0)
+                else:
+                    self.assertAlmostEqual(info.duration, expected, delta=0.15)
+
+    def test_body_prompt_picks_up_the_hook_and_flows(self) -> None:
+        from hookpipe.body_edit import Clip, _body_prompt
+
+        clips = [Clip(1, Path("a.mp4"), 6.0, 1080, 1920)]
+        hook = ["물 한 방울 안 남기는 법?", "그래서 이걸 씁니다"]
+        prompt = _body_prompt(PRODUCT, clips, 10.0, hook_lines=hook, max_sec=15.0)
+        self.assertIn("10~15초", prompt)
+        self.assertIn("82음절(15초) 이내", prompt)
+        for line in hook:
+            self.assertIn(line, prompt)
+        self.assertIn("훅의 마지막 말을 이어받아", prompt)
+        self.assertIn("한 이야기로 이어집니다", prompt)
+        self.assertIn("세 문장 모두 훅에서 이어지는", prompt)  # 본편 전체가 훅을 바탕으로 말한다
+        self.assertIn("훅의 상황과 이어지게", prompt)
+        self.assertIn("핵심 단어나 장면 하나를 다시 불러", prompt)
+        self.assertNotIn("훅 내용과 상관없이", prompt)
+        # A 직결 컷: 반전 콜백으로 열되 훅 내용도 함께 받는다
+        a_prompt = _body_prompt(PRODUCT, clips, 10.0, opening_callback="그래서 준비했습니다", hook_lines=hook)
+        self.assertIn("그래서 준비했습니다", a_prompt)
+        self.assertIn(hook[0], a_prompt)
+        self.assertIn("세 문장 모두 훅에서 이어지는", a_prompt)
+        # 훅이 없으면 예전처럼 제품만 설명한다
+        plain = _body_prompt(PRODUCT, clips, 10.0)
+        self.assertIn("훅 내용과 상관없이", plain)
+        self.assertNotIn("세 문장 모두 훅에서", plain)
+
+    def test_hook_lines_carry_each_beats_line_and_picture(self) -> None:
+        from hookpipe.service import _hook_lines_for_scenario
+
+        lines = _hook_lines_for_scenario({"beats": [
+            {"order": 2, "narration": "", "visual": "정지"},
+            {"order": 1, "narration": "댐에 테이프 백 겹이면?", "visual": "거대한 댐 균열"},
+            {"order": 3, "narration": "", "visual": ""},
+        ]})
+        self.assertEqual(lines, ['대사 "댐에 테이프 백 겹이면?" / 화면: 거대한 댐 균열', "대사 없음 / 화면: 정지"])
+
+    def test_each_hook_gets_a_body_that_picks_up_its_narration(self) -> None:
         with temporary_directory() as td:
             root = Path(td)
             provider = FakeMediaProvider(TOOLS)
-            calls: List[int] = []
+            calls: List[str] = []
 
             def counting_writer(prompt: str, frames: Any) -> Dict[str, Any]:
-                calls.append(1)
+                calls.append(prompt)
                 return fake_body_writer(prompt, frames)
 
             settings = Settings(
@@ -415,8 +510,15 @@ class SharedBody(unittest.TestCase):
                 work_root=str(root / "work"),
                 output_dir=str(root / "outputs"), db_path=str(root / "napda.db"), daily_render_limit=10,
             )
+            def _distinct_scenario(t: str) -> Dict[str, Any]:
+                scenario = dict(worker_scenario(t, f"sc_{t}_01"))
+                beats = list(scenario["beats"])
+                beats[0] = {**beats[0], "narration": f"{t} 훅 첫 문장입니다."}
+                scenario["beats"] = beats
+                return scenario
+
             app = create_app(settings=settings, google_token_verifier=fake_google_verifier,
-                             scenario_generator=lambda p, types, prov: [worker_scenario(t, f"sc_{t}_01") for t in types],
+                             scenario_generator=lambda p, types, prov: [_distinct_scenario(t) for t in types],
                              provider_factory=lambda _s: provider, body_writer=counting_writer)
             client = TestClient(app)
             login_client(client)
@@ -435,8 +537,12 @@ class SharedBody(unittest.TestCase):
                              lambda d: d.get("job_id") == jid and d.get("status") in ("QC_READY", "FAILED"))
                 self.assertEqual(done["status"], "QC_READY", done)
                 durations.append(done["video"]["duration_sec"])
-            self.assertEqual(len(calls), 1)  # 본편 대본은 한 번만 만들었다 (B·C 공용)
-            self.assertTrue(all(abs(d - 19.0) < 0.5 for d in durations), durations)
+            # 본편 첫 문장이 훅의 말을 이어받으므로 훅마다 대본을 쓴다 (영상 모델은 쓰지 않는다)
+            self.assertEqual(len(calls), 2)
+            for scenario, prompt in zip(scenarios, calls):
+                first = next(b["narration"] for b in scenario["beats"] if b.get("narration"))
+                self.assertIn(first, prompt)
+            self.assertTrue(all(abs(d - 21.0) < 0.6 for d in durations), durations)  # 훅 9초 + 본편 10초 + 엔드카드 2초
 
 
 @unittest.skipUnless(TOOLS, "ffmpeg (testsrc·loudnorm 필터 포함)가 필요합니다")
@@ -574,7 +680,7 @@ class ApiFlow(unittest.TestCase):
                          lambda d: d.get("status") in ("QC_READY", "FAILED"))
             self.assertEqual(done["status"], "QC_READY", done)
             video = done["video"]
-            self.assertAlmostEqual(video["duration_sec"], 19.0, delta=0.5)  # 훅 9초 + 공용 본편 10초
+            self.assertAlmostEqual(video["duration_sec"], 21.0, delta=0.6)  # 훅 9초 + 공용 본편 10초 + 엔드카드 2초
             self.assertTrue(video["stream_url"] and video["srt_url"])
             self.assertEqual(client.get(f"/v1/projects/{pid}").json()["status"], "DELIVERABLE_READY")
 
