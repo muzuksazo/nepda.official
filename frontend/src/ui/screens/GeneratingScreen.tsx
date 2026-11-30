@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { brand } from '../brand';
 import { Button, CreditIcon, FlowHeader, Mascot, MobileScreen, Note, Stack } from '../components';
 import { Check, X } from '../icons';
@@ -20,14 +20,14 @@ export interface GeneratingFailure {
 export interface GeneratingScreenProps {
   /** queued: 차례를 기다리는 중 · running: 만드는 중 · done: 다 됨 · failed: 못 만듦 · canceled: 사용자가 정지 */
   status: 'queued' | 'running' | 'done' | 'failed' | 'canceled';
-  /** 앞에 기다리는 영상 수 (queued일 때) */
+  /** 앞에 기다리는 영상 수 (queued일 때). 서버가 실제 순번을 줄 때만 넘긴다 */
   queuePosition?: number;
-  /** 0~100 (running일 때). 서버가 주지 않으면 퍼센트·막대 대신 단계만 보여 준다 */
+  /** 0~100. 서버가 실제 진행률을 줄 때만 넘긴다. 없으면 퍼센트·막대 없이 단계와 지난 시간만 보여 준다 */
   progress?: number;
   /** 지금 하는 단계 (GENERATING_STAGES 순서, 0부터). failed면 멈춘 단계 */
   stageIndex?: number;
-  /** 남은 시간(초) 어림값 */
-  remainingSeconds?: number;
+  /** 만들기를 시작한 시각(ms). 남은 시간을 지어내지 않고 지난 시간을 보여 준다 */
+  startedAt?: number;
   productName?: string;
   /** failed일 때 이유 */
   failure?: GeneratingFailure;
@@ -59,16 +59,36 @@ export interface GeneratingScreenProps {
   isInternalAccount?: boolean;
 }
 
-/** "약 2분 남았어요." · "1분 안에 끝나요." · "거의 다 됐어요." */
-function remainingText(seconds: number): string {
-  if (seconds <= 15) return '거의 다 됐어요.';
-  if (seconds < 60) return '1분 안에 끝나요.';
-  return `약 ${Math.round(seconds / 60)}분 남았어요.`;
+/**
+ * 보통 걸리는 시간. 실측: staging B안 렌더 9분 10초(2026-11-29), A안 풀 사이클 평균 494초.
+ * 이 값이 바뀌면 영상 올리기 화면의 예상 시간(UploadVideoScreen)도 같이 고친다.
+ */
+export const TYPICAL_RENDER_LABEL = '보통 5~10분';
+const TYPICAL_RENDER_MAX_SEC = 10 * 60;
+
+/** "40초" · "3분 20초" */
+function elapsedText(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const min = Math.floor(whole / 60);
+  const sec = whole % 60;
+  return min > 0 ? `${min}분 ${sec}초` : `${sec}초`;
+}
+
+/** 시작 시각부터 지금까지 지난 초. 1초마다 갱신한다. 시작 시각이 없으면 undefined. */
+function useElapsedSeconds(startedAt: number | undefined, isTicking: boolean): number | undefined {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isTicking || startedAt === undefined) return undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isTicking, startedAt]);
+  return startedAt === undefined ? undefined : Math.max(0, (now - startedAt) / 1000);
 }
 
 /**
  * 영상 만드는 중 (7/8 앞) — 영상 올리기에서 "훅 붙여서 만들기"를 누르면 온다.
- * 2~3분 걸리므로 붙잡아 두지 않는다: 퍼센트와 단계로 진행을 보여 주고, 다른 화면에 가도 되며 다 되면 알림으로 알려 준다.
+ * 보통 5~10분 걸리므로 붙잡아 두지 않는다: 단계와 지난 시간을 보여 주고, 다른 화면에 가도 되며 다 되면 알려 준다.
+ * 남은 시간과 퍼센트는 서버가 주지 않으므로 지어내지 않는다.
  * 실패하면 같은 화면에서 이유 → 돌려받은 크레딧 → 할 일 순서로 보여 준다.
  */
 export function GeneratingScreen({
@@ -76,7 +96,7 @@ export function GeneratingScreen({
   queuePosition,
   progress,
   stageIndex = 0,
-  remainingSeconds,
+  startedAt,
   productName,
   failure = { kind: 'temporary' },
   refundedCredits,
@@ -101,6 +121,7 @@ export function GeneratingScreen({
   const isVideoProblem = isFailed && failure.kind === 'video';
   const percent = isDone ? 100 : Math.max(0, Math.min(100, Math.round(progress ?? 0)));
   const currentStage = isDone ? GENERATING_STAGES.length : isQueued ? -1 : stageIndex;
+  const elapsed = useElapsedSeconds(startedAt, status === 'running' || status === 'queued');
 
   let title: string;
   let description: string;
@@ -116,11 +137,19 @@ export function GeneratingScreen({
     title = '다 됐어요!';
     description = productName ? `${productName} 영상이 나왔어요.` : '영상이 나왔어요.';
   } else if (isQueued) {
-    title = '곧 시작해요';
-    description = queuePosition ? `앞에 ${queuePosition}개가 먼저 만들어지는 중이에요.` : '차례를 기다리고 있어요.';
+    title = queuePosition ? '곧 시작해요' : '영상 올리는 중';
+    description = queuePosition
+      ? `앞에 ${queuePosition}개가 먼저 만들어지는 중이에요.`
+      : '올린 영상을 확인하고 있어요.';
   } else {
     title = '냅다곰이 영상 굽는 중';
-    description = remainingSeconds !== undefined ? remainingText(remainingSeconds) : '2~3분이면 나와요.';
+    if (elapsed === undefined) {
+      description = `${TYPICAL_RENDER_LABEL} 걸려요.`;
+    } else if (elapsed > TYPICAL_RENDER_MAX_SEC) {
+      description = `평소보다 오래 걸리고 있어요. ${elapsedText(elapsed)} 지났고, 계속 만들고 있어요.`;
+    } else {
+      description = `${TYPICAL_RENDER_LABEL} 걸려요. ${elapsedText(elapsed)} 지났어요.`;
+    }
   }
 
   let footer: ReactNode;
@@ -291,7 +320,7 @@ export function GeneratingScreen({
             : isDone
               ? '영상이 다 만들어졌어요'
               : isQueued
-                ? '차례를 기다리고 있어요'
+                ? '올린 영상을 확인하고 있어요'
                 : `${GENERATING_STAGES[currentStage] ?? ''} 하는 중`}
       </p>
 

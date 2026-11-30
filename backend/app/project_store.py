@@ -491,7 +491,8 @@ class ProjectStore:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM hooks WHERE project_id = ?", (project_id,))
             conn.execute("DELETE FROM scenarios WHERE project_id = ?", (project_id,))
-            conn.execute("DELETE FROM render_usage WHERE project_id = ?", (project_id,))
+            # render_usage 는 지우지 않는다. 일일 생성 한도는 이 기록을 세므로, 프로젝트를 지울 때 같이 지우면
+            # "만들고 → 지우고"를 되풀이해 한도를 0 으로 되돌릴 수 있다.
             conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
 
     def delete_expired_product_info_cache(self, now_iso: Optional[str] = None) -> int:

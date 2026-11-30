@@ -27,6 +27,8 @@ export interface MyVideosScreenProps {
   onBack?: () => void;
   onContinue?: (id: string) => void;
   onDownloadAgain?: (id: string) => void;
+  /** 완성 영상 카드의 썸네일을 눌러 바로 재생 */
+  onPlay?: (id: string) => void;
   /**
    * 고른 작업물 지우기. 넘기면 머리 오른쪽에 "선택"이 생긴다.
    * 확인 시트에서 "지우기"를 누른 뒤에만 불린다 — 되돌릴 수 없는 행동이다.
@@ -48,6 +50,7 @@ export function MyVideosScreen({
   onBack,
   onContinue,
   onDownloadAgain,
+  onPlay,
   onDelete,
   onNavigate,
 }: MyVideosScreenProps) {
@@ -184,6 +187,7 @@ export function MyVideosScreen({
                     thumbnailUrl={p.thumbnailUrl}
                     actionLabel="다시 받기"
                     onAction={() => onDownloadAgain?.(p.id)}
+                    onPlay={onPlay ? () => onPlay(p.id) : undefined}
                     {...selectionProps(p.id)}
                   />
                 ))}

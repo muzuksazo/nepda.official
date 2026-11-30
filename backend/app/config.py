@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     cors_origins: str = "https://napda.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
     retention_ttl_days: int = 7
     daily_render_limit: int = 3
+    # 무료 시안(시나리오)의 프로젝트당 상한. 사용자는 무료지만 회사는 호출마다 모델 비용을 내므로 무한 반복을 막는다.
+    max_scenarios_per_project: int = 12
     max_upload_file_bytes: int = 100 * 1024 * 1024
     min_upload_total_sec: float = 5.0
     max_upload_total_sec: float = 90.0

@@ -676,12 +676,12 @@ export const GeneratingQueued: Story = {
 
 export const Generating: Story = {
   name: '안1-7a 영상 만드는 중',
-  render: () => <GeneratingScreen {...generatingArgs} status="running" progress={34} stageIndex={0} remainingSeconds={110} />,
+  render: () => <GeneratingScreen {...generatingArgs} status="running" stageIndex={0} startedAt={Date.now() - 200_000} />,
 };
 
 export const GeneratingAlmost: Story = {
   name: '안1-7a 영상 만드는 중 · 거의 다 됨',
-  render: () => <GeneratingScreen {...generatingArgs} status="running" progress={92} stageIndex={2} remainingSeconds={10} />,
+  render: () => <GeneratingScreen {...generatingArgs} status="running" stageIndex={2} startedAt={Date.now() - 200_000} />,
 };
 
 export const GeneratingNoProgress: Story = {

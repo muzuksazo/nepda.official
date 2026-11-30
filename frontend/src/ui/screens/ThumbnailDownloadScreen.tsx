@@ -92,7 +92,10 @@ export interface ThumbnailDownloadScreenProps {
   onTemplateChange?: (templateId: string) => void;
   initialCaption?: string;
   onBack?: () => void;
-  onDownloadVideo?: () => void;
+  /** 영상 내려받기. 지금 고른 썸네일을 표지로 붙인 영상을 받는다. changed: 고친 글자·시안이 아직 서버에 없다 */
+  onDownloadVideo?: (templateId: string | null, caption: string, changed: boolean) => void;
+  /** 표지를 영상에 붙이는 중 (1분쯤 걸린다). 그동안 내려받기·완료를 막는다 */
+  isApplyingCover?: boolean;
   /** 고른 템플릿과 지금 글자로 썸네일을 내려받는다 */
   onDownloadThumbnail?: (templateId: string | null, caption: string) => void;
   /** 썸네일 생성·내려받기 진행 중 */
@@ -127,6 +130,7 @@ export function ThumbnailDownloadScreen({
   initialCaption = '',
   onBack,
   onDownloadVideo,
+  isApplyingCover = false,
   onDownloadThumbnail,
   isDownloadingThumbnail = false,
   thumbnailError = null,
@@ -191,12 +195,22 @@ export function ThumbnailDownloadScreen({
         header={<FlowHeader title="썸네일·내려받기" step={8} onBack={onBack} />}
         footer={
           <>
-            <Button label="영상 내려받기" isBlock icon={<Download size={20} aria-hidden="true" />} onClick={onDownloadVideo} />
+            <Button
+              label={isApplyingCover ? '표지 붙이는 중… 1분쯤 걸려요' : '영상 내려받기'}
+              isBlock
+              isDisabled={isApplyingCover}
+              icon={<Download size={20} aria-hidden="true" />}
+              onClick={() => {
+                const changed = isChanged;
+                setApplied({ caption: caption || initialCaption, templateId: effectiveTemplateId });
+                onDownloadVideo?.(effectiveTemplateId, caption || initialCaption, changed);
+              }}
+            />
             <Button
               label={isDownloadingThumbnail ? '썸네일 만드는 중…' : '썸네일 내려받기'}
               variant="secondary"
               isBlock
-              isDisabled={isDownloadingThumbnail}
+              isDisabled={isDownloadingThumbnail || isApplyingCover}
               icon={<Download size={20} aria-hidden="true" />}
               onClick={() => {
                 setApplied({ caption: caption || initialCaption, templateId: effectiveTemplateId });
@@ -205,18 +219,26 @@ export function ThumbnailDownloadScreen({
             />
             {onComplete ? (
               <Button
-                label="완료 · 내 영상 보기"
+                label={isApplyingCover ? '표지 붙이는 중…' : '완료 · 내 영상 보기'}
                 variant="ghost"
                 size="md"
                 isBlock
-                onClick={() => onComplete(effectiveTemplateId, caption || initialCaption, isChanged)}
+                isDisabled={isApplyingCover}
+                onClick={() => {
+                  const changed = isChanged;
+                  setApplied({ caption: caption || initialCaption, templateId: effectiveTemplateId });
+                  onComplete(effectiveTemplateId, caption || initialCaption, changed);
+                }}
               />
             ) : null}
           </>
         }
       >
         {/* 썸네일 시안이 주인공인 화면이라 냅다곰은 두지 않는다 */}
-        <ScreenTitle title="끝! 썸네일만 골라요" description="시안 하나 콕, 글자 한 줄이면 끝." />
+        <ScreenTitle
+          title="끝! 썸네일만 골라요"
+          description="고른 썸네일이 영상 맨 앞 표지로 붙어요. 내려받거나 완료를 누르면 붙이고, 1분쯤 걸려요."
+        />
 
         {effectiveTemplates.length > 0 ? (
           <ThumbnailPicker

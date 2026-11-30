@@ -48,6 +48,8 @@ export interface HomeScreenProps {
   onCreate?: () => void;
   onContinue?: (id: string) => void;
   onDownloadAgain?: (id: string) => void;
+  /** 완성 영상 카드의 썸네일을 눌러 바로 재생 */
+  onPlay?: (id: string) => void;
   /** 상단 이벤트 배너 (없으면 영역을 숨긴다) */
   banners?: BannerItem[];
   onBannerSelect?: (id: string) => void;
@@ -97,6 +99,7 @@ export function HomeScreen({
   onCreate,
   onContinue,
   onDownloadAgain,
+  onPlay,
   onSeeAllMyVideos,
   banners = [],
   onBannerSelect,
@@ -235,6 +238,7 @@ export function HomeScreen({
                     thumbnailUrl={p.thumbnailUrl}
                     actionLabel="다시 받기"
                     onAction={() => onDownloadAgain?.(p.id)}
+                    onPlay={onPlay ? () => onPlay(p.id) : undefined}
                   />
                 )),
               ]}
