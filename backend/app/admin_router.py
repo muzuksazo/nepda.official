@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import re
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import unquote
@@ -455,6 +456,22 @@ class SetInternalAccountRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=320)
     is_internal: bool = True
     note: Optional[str] = Field(default=None, max_length=200)
+
+
+FEATURED_USER_ID = "napda_featured"
+FEATURED_CREATOR_NAME = "냅다 예시"
+FEATURED_RETENTION_DAYS = 3650
+
+
+class FeaturedCommunityVideoRequest(BaseModel):
+    """구경하기에 올릴 예시 영상. 영상·표지는 이 서버의 저장소에 이미 올라가 있어야 한다."""
+
+    product_name: str = Field(..., min_length=1, max_length=120)
+    hook_type: str = Field(default="A", pattern="^[ABC]$")
+    hook_title: str = Field(..., min_length=1, max_length=200)
+    caption: Optional[str] = Field(default=None, max_length=300)
+    video_key: str = Field(..., min_length=1, max_length=500)
+    thumbnail_key: str = Field(..., min_length=1, max_length=500)
 
 
 def _resolve_admin_media(
@@ -1179,5 +1196,49 @@ def build_admin_router(
             "updated": updated,
             **_accounts_payload(admin["actor"]),
         }
+
+    @router.post("/community/featured", status_code=status.HTTP_201_CREATED)
+    def admin_add_featured_community_video(
+        body: FeaturedCommunityVideoRequest = Body(...),
+        admin: Dict[str, Any] = Depends(require_admin),
+    ) -> Dict[str, Any]:
+        """완성 영상을 '냅다 예시' 이름으로 구경하기에 올린다. 만료 없이(10년) 계속 보인다."""
+        for key in (body.video_key, body.thumbnail_key):
+            if storage is not None and hasattr(storage, "head_object") and storage.head_object(key) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"error": {"code": "OBJECT_NOT_FOUND", "message": f"저장소에 없는 파일입니다: {key}"}},
+                )
+        project_store.upsert_user(
+            AuthenticatedUser(
+                user_id=FEATURED_USER_ID,
+                email="featured@napda.invalid",
+                name=FEATURED_CREATOR_NAME,
+                picture=None,
+            )
+        )
+        project_id = f"prj_{uuid.uuid4().hex[:12]}"
+        scenario_id = f"scn_{uuid.uuid4().hex[:12]}"
+        project_store.create_project(
+            project_id,
+            FEATURED_USER_ID,
+            product={"name": body.product_name},
+            selected_types=[body.hook_type],
+            flow_mode="featured",
+            retention_ttl_days=FEATURED_RETENTION_DAYS,
+        )
+        project_store.save_scenarios(
+            project_id,
+            [{"scenario_id": scenario_id, "type": body.hook_type, "hook_title": body.hook_title}],
+        )
+        project_store.update_project(
+            project_id,
+            status="DELIVERABLE_READY",
+            selected_scenario_id=scenario_id,
+            thumbnail={"object_key": body.thumbnail_key, "video_with_cover_key": body.video_key},
+        )
+        project_store.set_project_public(project_id, True, caption=(body.caption or "").strip() or None)
+        logger.info("Featured community video %s added by %s", project_id, admin["actor"])
+        return {"project_id": project_id, "is_public": True, "creator_name": FEATURED_CREATOR_NAME}
 
     return router
