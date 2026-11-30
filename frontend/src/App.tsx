@@ -287,7 +287,7 @@ const NARRATION_VOICES: readonly TtsVoice[] = [
   { id: 'crafty-mocha-3599__gangsangyun', name: '에디', description: '편안하게 말하는 남성 목소리', isRecommended: true },
   { id: 'crafty-mocha-3599__heohyejeong', name: '유나', description: '밝고 또렷한 여성 목소리' },
   { id: 'crafty-mocha-3599__isiu', name: '리드', description: '낮고 믿음직한 남성 목소리' },
-  { id: 'crafty-mocha-3599__yunyeowon', name: '노아', description: '또렷하게 말하는 남성 목소리' },
+  { id: 'crafty-mocha-3599__yunyeowon', name: '레오', description: '또렷하게 말하는 남성 목소리' },
 ];
 
 function parseFactsFromIntro(name: string, intro: string): string[] {
