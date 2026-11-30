@@ -84,6 +84,8 @@ export interface HomeScreenProps {
   onSeeAllFeed?: () => void;
   /** 영상별 댓글 (불러온 것만). 없으면 영상의 commentCount로 수만 보여 준다 */
   comments?: Record<string, VideoComment[]>;
+  /** 댓글 창을 열 때 (서버에서 댓글을 불러온다) */
+  onOpenComments?: (videoId: string) => void;
   onAddComment?: (videoId: string, text: string) => void;
   onDeleteComment?: (videoId: string, commentId: string) => void;
   /** 처음부터 이 영상의 댓글 시트를 열어 둔다 (스토리·테스트용) */
@@ -120,6 +122,7 @@ export function HomeScreen({
   onRemixFeed,
   onSeeAllFeed,
   comments = {},
+  onOpenComments,
   onAddComment,
   onDeleteComment,
   initialCommentsFor,
@@ -283,7 +286,10 @@ export function HomeScreen({
                   onShare={share ? () => setShareFor(video.id) : undefined}
                   onOpenCreator={onOpenCreator ? () => onOpenCreator(video.creatorName) : undefined}
                   commentCount={commentCountOf(video)}
-                  onOpenComments={() => setCommentsFor(video.id)}
+                  onOpenComments={() => {
+                    setCommentsFor(video.id);
+                    onOpenComments?.(video.id);
+                  }}
                   onRemix={() => onRemixFeed?.(video)}
                 />
               ))}

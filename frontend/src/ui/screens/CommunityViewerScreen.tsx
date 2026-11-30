@@ -26,6 +26,8 @@ export interface CommunityViewerScreenProps {
   comments?: Record<string, VideoComment[]>;
   /** 댓글 입력 줄에 보일 내 닉네임 */
   myName?: string;
+  /** 댓글 창을 열 때 (서버에서 댓글을 불러온다) */
+  onOpenComments?: (videoId: string) => void;
   onAddComment?: (videoId: string, text: string) => void;
   onDeleteComment?: (videoId: string, commentId: string) => void;
 }
@@ -50,6 +52,7 @@ export function CommunityViewerScreen({
   initialIsReporting = false,
   comments = {},
   myName,
+  onOpenComments,
   onAddComment,
   onDeleteComment,
 }: CommunityViewerScreenProps) {
@@ -253,7 +256,10 @@ export function CommunityViewerScreen({
                       type="button"
                       className="n-viewer__action"
                       aria-label={`댓글 ${comments[video.id]?.length ?? video.commentCount ?? 0}개`}
-                      onClick={() => setIsCommenting(true)}
+                      onClick={() => {
+                        setIsCommenting(true);
+                        onOpenComments?.(video.id);
+                      }}
                     >
                       <Comment size={22} />
                       <span className="n-viewer__action-count n-num" aria-hidden="true">

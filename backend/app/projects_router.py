@@ -48,8 +48,13 @@ from .project_schemas import (
     AuthUserResponse,
     BillingConfigResponse,
     BillingOrderStatusResponse,
+    CommunityCommentItem,
+    CommunityCommentsResponse,
+    CommunityLikeRequest,
+    CommunityLikeResponse,
     CommunityVideoItem,
     CommunityVideosResponse,
+    CreateCommunityCommentRequest,
     CompleteUploadsRequest,
     CompleteUploadsResponse,
     CreateCheckoutRequest,
@@ -1144,6 +1149,29 @@ def build_projects_router(
                 logging.getLogger(__name__).warning("users 행을 채우지 못했습니다 (%s): %s", user.user_id, exc)
         return user
 
+    def optional_user(
+        request: Request,
+        authorization: Optional[str] = Header(default=None),
+    ) -> Optional[AuthenticatedUser]:
+        """로그인했으면 사용자, 아니면 None (공개 목록에서 '내가 누른 좋아요' 표시용)."""
+        token: Optional[str] = None
+        if authorization and authorization.startswith("Bearer "):
+            token = authorization[len("Bearer ") :].strip()
+        if not token:
+            token = request.cookies.get(SESSION_COOKIE_NAME)
+        if not token:
+            return None
+        try:
+            return verify_session_token(token, settings.session_secret)
+        except AuthenticationError:
+            return None
+
+    def _get_public_project(project_id: str) -> Dict[str, Any]:
+        proj = project_store.get_project(project_id)
+        if not proj or not proj.get("is_public") or is_project_expired(proj):
+            raise _api_error(status.HTTP_404_NOT_FOUND, "VIDEO_NOT_FOUND", "공개된 영상을 찾을 수 없습니다.")
+        return proj
+
     def _get_owned_project(project_id: str, user: AuthenticatedUser) -> Dict[str, Any]:
         proj = project_store.get_project(project_id, user_id=user.user_id)
         if not proj:
@@ -1887,8 +1915,12 @@ def build_projects_router(
     def list_community_videos(
         hook_type: Optional[HookType] = Query(default=None),
         limit: int = Query(default=50, ge=1, le=100),
+        viewer: Optional[AuthenticatedUser] = Depends(optional_user),
     ) -> CommunityVideosResponse:
         rows = project_store.list_public_projects(hook_type=hook_type, limit=limit)
+        row_ids = [r["project_id"] for r in rows]
+        counts = project_store.community_counts(row_ids)
+        liked_ids = project_store.liked_project_ids(viewer.user_id, row_ids) if viewer else set()
         items: List[CommunityVideoItem] = []
         for r in rows:
             pid = r["project_id"]
@@ -1946,11 +1978,89 @@ def build_projects_router(
                     creator_name=str(r.get("creator_name") or "크리에이터"),
                     thumbnail_url=thumb_url,
                     video_url=video_url,
-                    like_count=0,
+                    like_count=counts.get(pid, {}).get("likes", 0),
+                    comment_count=counts.get(pid, {}).get("comments", 0),
+                    is_liked=pid in liked_ids,
                     created_at=r["created_at"],
                 )
             )
         return CommunityVideosResponse(items=items)
+
+    @router.put(
+        "/v1/community/videos/{project_id}/like",
+        response_model=CommunityLikeResponse,
+        tags=["Community"],
+    )
+    def set_community_like(
+        project_id: str,
+        body: CommunityLikeRequest,
+        user: AuthenticatedUser = Depends(require_user),
+    ) -> CommunityLikeResponse:
+        _get_public_project(project_id)
+        project_store.set_community_like(project_id, user.user_id, body.liked)
+        count = project_store.community_counts([project_id])[project_id]["likes"]
+        return CommunityLikeResponse(project_id=project_id, is_liked=body.liked, like_count=count)
+
+    def _comment_item(row: Dict[str, Any], viewer_id: Optional[str]) -> CommunityCommentItem:
+        return CommunityCommentItem(
+            id=row["comment_id"],
+            author_name=row["author_name"],
+            text=row["text"],
+            created_at=row["created_at"],
+            is_mine=bool(viewer_id) and row["user_id"] == viewer_id,
+        )
+
+    @router.get(
+        "/v1/community/videos/{project_id}/comments",
+        response_model=CommunityCommentsResponse,
+        tags=["Community"],
+    )
+    def list_community_comments(
+        project_id: str,
+        viewer: Optional[AuthenticatedUser] = Depends(optional_user),
+    ) -> CommunityCommentsResponse:
+        _get_public_project(project_id)
+        vid = viewer.user_id if viewer else None
+        return CommunityCommentsResponse(
+            items=[_comment_item(r, vid) for r in project_store.list_community_comments(project_id)]
+        )
+
+    @router.post(
+        "/v1/community/videos/{project_id}/comments",
+        response_model=CommunityCommentItem,
+        status_code=status.HTTP_201_CREATED,
+        tags=["Community"],
+    )
+    def add_community_comment(
+        project_id: str,
+        body: CreateCommunityCommentRequest,
+        user: AuthenticatedUser = Depends(require_user),
+    ) -> CommunityCommentItem:
+        _get_public_project(project_id)
+        text = body.text.strip()
+        if not text:
+            raise _api_error(status.HTTP_400_BAD_REQUEST, "EMPTY_COMMENT", "댓글 내용을 입력해 주세요.")
+        # 화면에서 정한 닉네임(가입 때 만든 이름)을 쓰고, 없으면 구글 이름
+        nick = re.sub(r"[^가-힣a-zA-Z0-9_ ]+", "", (body.author_name or "")).strip()[:12]
+        author = nick or (user.name or "").strip()[:12] or (user.email or "").split("@")[0][:12] or "냅다사장"
+        row = project_store.add_community_comment(
+            f"cmt_{uuid.uuid4().hex[:12]}", project_id, user.user_id, author, text
+        )
+        return _comment_item(row, user.user_id)
+
+    @router.delete(
+        "/v1/community/videos/{project_id}/comments/{comment_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["Community"],
+    )
+    def delete_community_comment(
+        project_id: str,
+        comment_id: str,
+        user: AuthenticatedUser = Depends(require_user),
+    ) -> Response:
+        if not project_store.delete_community_comment(project_id, comment_id, user.user_id):
+            raise _api_error(status.HTTP_404_NOT_FOUND, "COMMENT_NOT_FOUND", "지울 수 있는 댓글이 없습니다.")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post(
         "/v1/projects/{project_id}/scenarios",

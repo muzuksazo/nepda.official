@@ -132,7 +132,9 @@ function mapCommunityVideos(
   likedOverrides: Record<string, boolean>,
 ): CommunityVideo[] {
   return raw.map((item) => {
-    const isLiked = likedOverrides[item.id] ?? false;
+    // 서버가 알려 준 내 좋아요 상태 위에, 방금 누른 것(응답 오기 전)을 덮어 쓴다
+    const serverLiked = Boolean(item.is_liked);
+    const isLiked = likedOverrides[item.id] ?? serverLiked;
     return {
       id: item.id,
       productName: item.product_name,
@@ -143,8 +145,9 @@ function mapCommunityVideos(
       thumbnailUrl: item.thumbnail_url ?? undefined,
       videoUrl: item.video_url ?? undefined,
       caption: item.caption || item.title || item.product_name,
-      likeCount: (item.like_count ?? 0) + (isLiked ? 1 : 0),
+      likeCount: Math.max(0, (item.like_count ?? 0) + (isLiked === serverLiked ? 0 : isLiked ? 1 : -1)),
       isLiked,
+      commentCount: item.comment_count ?? 0,
     };
   });
 }
@@ -181,7 +184,21 @@ interface CommunityVideoApiItem {
   thumbnail_url: string | null;
   video_url: string | null;
   like_count: number;
+  comment_count?: number;
+  is_liked?: boolean;
   created_at: string;
+}
+
+interface CommunityCommentApiItem {
+  id: string;
+  author_name: string;
+  text: string;
+  created_at: string;
+  is_mine: boolean;
+}
+
+function mapComment(c: CommunityCommentApiItem): VideoComment {
+  return { id: c.id, authorName: c.author_name, text: c.text, createdAt: c.created_at, isMine: c.is_mine };
 }
 
 function buildCreatorProfile(
@@ -932,9 +949,32 @@ export function App() {
     [wallet?.credits],
   );
 
-  const handleToggleVideoLike = useCallback((id: string, isLiked: boolean) => {
-    setLikedVideoIds((prev) => ({ ...prev, [id]: isLiked }));
-  }, []);
+  const handleToggleVideoLike = useCallback(
+    (id: string, isLiked: boolean) => {
+      setLikedVideoIds((prev) => ({ ...prev, [id]: isLiked }));
+      void (async () => {
+        try {
+          await customFetch<{ status: number }>(`/v1/community/videos/${encodeURIComponent(id)}/like`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ liked: isLiked }),
+          });
+          await queryClient.invalidateQueries({ queryKey: COMMUNITY_VIDEOS_QUERY_KEY });
+        } catch {
+          // 저장이 안 됐으면 화면도 되돌린다
+          setLikedVideoIds((prev) => ({ ...prev, [id]: !isLiked }));
+          return;
+        }
+        // 서버 목록이 새 상태를 갖고 왔으니 덮어쓰기를 지운다
+        setLikedVideoIds((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      })();
+    },
+    [queryClient],
+  );
 
   const handleBannerSelect = useCallback(
     (bannerId: string) => {
@@ -2146,30 +2186,76 @@ export function App() {
     );
   }, [auth.user, nicknameOverrides]);
 
+  const handleLoadComments = useCallback(async (videoId: string) => {
+    try {
+      const res = await customFetch<{ status: number; data: { items: CommunityCommentApiItem[] } }>(
+        `/v1/community/videos/${encodeURIComponent(videoId)}/comments`,
+      );
+      setCommentsByVideo((prev) => ({ ...prev, [videoId]: res.data.items.map(mapComment) }));
+    } catch {
+      /* 못 불러오면 목록의 댓글 수만 보인다 */
+    }
+  }, []);
+
   const handleAddComment = useCallback(
     (videoId: string, text: string) => {
       commentSeqRef.current += 1;
-      const item: VideoComment = {
-        id: `live-comment-${commentSeqRef.current}`,
+      const tempId = `pending-comment-${commentSeqRef.current}`;
+      const pending: VideoComment = {
+        id: tempId,
         authorName: displayName,
         text,
         createdAt: new Date().toISOString(),
         isMine: true,
       };
-      setCommentsByVideo((prev) => ({
-        ...prev,
-        [videoId]: [...(prev[videoId] ?? []), item],
-      }));
+      setCommentsByVideo((prev) => ({ ...prev, [videoId]: [...(prev[videoId] ?? []), pending] }));
+      void (async () => {
+        try {
+          const res = await customFetch<{ status: number; data: CommunityCommentApiItem }>(
+            `/v1/community/videos/${encodeURIComponent(videoId)}/comments`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text, author_name: displayName }),
+            },
+          );
+          setCommentsByVideo((prev) => ({
+            ...prev,
+            [videoId]: (prev[videoId] ?? []).map((c) => (c.id === tempId ? mapComment(res.data) : c)),
+          }));
+          void queryClient.invalidateQueries({ queryKey: COMMUNITY_VIDEOS_QUERY_KEY });
+        } catch {
+          setCommentsByVideo((prev) => ({
+            ...prev,
+            [videoId]: (prev[videoId] ?? []).filter((c) => c.id !== tempId),
+          }));
+        }
+      })();
     },
-    [displayName],
+    [displayName, queryClient],
   );
 
-  const handleDeleteComment = useCallback((videoId: string, commentId: string) => {
-    setCommentsByVideo((prev) => ({
-      ...prev,
-      [videoId]: (prev[videoId] ?? []).filter((c) => c.id !== commentId),
-    }));
-  }, []);
+  const handleDeleteComment = useCallback(
+    (videoId: string, commentId: string) => {
+      setCommentsByVideo((prev) => ({
+        ...prev,
+        [videoId]: (prev[videoId] ?? []).filter((c) => c.id !== commentId),
+      }));
+      if (commentId.startsWith('pending-comment-')) return;
+      void (async () => {
+        try {
+          await customFetch<{ status: number }>(
+            `/v1/community/videos/${encodeURIComponent(videoId)}/comments/${encodeURIComponent(commentId)}`,
+            { method: 'DELETE' },
+          );
+          void queryClient.invalidateQueries({ queryKey: COMMUNITY_VIDEOS_QUERY_KEY });
+        } catch {
+          void handleLoadComments(videoId); // 못 지웠으면 서버 목록으로 되돌린다
+        }
+      })();
+    },
+    [handleLoadComments, queryClient],
+  );
 
   const handleOpenNotification = useCallback(
     (target: AppNotification) => {
@@ -2658,6 +2744,7 @@ export function App() {
           comments={commentsByVideo}
           myName={displayName}
           onToggleLike={handleToggleVideoLike}
+          onOpenComments={(id) => void handleLoadComments(id)}
           onAddComment={handleAddComment}
           onDeleteComment={handleDeleteComment}
           onBack={() => {
@@ -2821,6 +2908,7 @@ export function App() {
           onRemixFeed={(video) => startNewCreation(video.hookType)}
           onSeeAllFeed={() => setActiveTab('community')}
           comments={commentsByVideo}
+          onOpenComments={(id) => void handleLoadComments(id)}
           onAddComment={handleAddComment}
           onDeleteComment={handleDeleteComment}
         />

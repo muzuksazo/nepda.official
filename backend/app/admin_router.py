@@ -1245,4 +1245,20 @@ def build_admin_router(
         logger.info("Featured community video %s added by %s", project_id, admin["actor"])
         return {"project_id": project_id, "is_public": True, "creator_name": FEATURED_CREATOR_NAME}
 
+    @router.delete("/community/featured/{project_id}")
+    def admin_hide_featured_community_video(
+        project_id: str,
+        admin: Dict[str, Any] = Depends(require_admin),
+    ) -> Dict[str, Any]:
+        """'냅다 예시'로 올린 영상을 구경하기에서 내린다(프로젝트는 남기고 비공개로)."""
+        proj = project_store.get_project(project_id)
+        if not proj or proj.get("user_id") != FEATURED_USER_ID:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"error": {"code": "NOT_FEATURED", "message": "예시 영상이 아닙니다."}},
+            )
+        project_store.set_project_public(project_id, False)
+        logger.info("Featured community video %s hidden by %s", project_id, admin["actor"])
+        return {"project_id": project_id, "is_public": False}
+
     return router
