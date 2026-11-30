@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { formatRelativeTime } from '../format';
 import { Comment as CommentIcon, X } from '../icons';
 import { Avatar } from './layout';
+import { SheetPresence } from './Sheet';
 
 /** 댓글 한 개 (API 미정 — 댓글 목록·쓰기·지우기 API가 아직 없다) */
 export interface VideoComment {
@@ -32,7 +33,7 @@ export interface CommentSheetProps {
 
 /** 아래에서 올라오는 댓글 시트. 목록은 시트 안에서만 스크롤되고, 입력 줄은 맨 아래에 붙어 있다 */
 export function CommentSheet({ isOpen, ...rest }: CommentSheetProps) {
-  return isOpen ? <CommentSheetDialog {...rest} /> : null;
+  return <SheetPresence isOpen={isOpen}>{isOpen ? <CommentSheetDialog {...rest} /> : null}</SheetPresence>;
 }
 
 function CommentSheetDialog({ comments, myName, now, onSubmit, onDelete, onClose }: Omit<CommentSheetProps, 'isOpen'>) {

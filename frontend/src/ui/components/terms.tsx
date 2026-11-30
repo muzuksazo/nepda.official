@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, X } from '../icons';
 import { Button } from './primitives';
 import { AGREEMENTS, NO_AGREEMENTS, type AgreementDoc, type Agreements } from './termsData';
+import { SheetPresence } from './Sheet';
 
 export interface TermsSheetProps {
   isOpen: boolean;
@@ -20,7 +21,7 @@ export interface TermsSheetProps {
  * 필수를 모두 체크해야 "동의하고 계속"이 켜진다.
  */
 export function TermsSheet({ isOpen, ...rest }: TermsSheetProps) {
-  return isOpen ? <TermsSheetDialog {...rest} /> : null;
+  return <SheetPresence isOpen={isOpen}>{isOpen ? <TermsSheetDialog {...rest} /> : null}</SheetPresence>;
 }
 
 function TermsSheetDialog({ onAgree, onClose, onOpenDoc, initialAgreements }: Omit<TermsSheetProps, 'isOpen'>) {

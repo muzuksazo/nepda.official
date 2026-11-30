@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import './styles.css';
 
 /** 실제로 그려지는 모드 */
@@ -27,8 +27,23 @@ export interface NapdaProviderProps {
 export function NapdaProvider({ mode = 'light', children }: NapdaProviderProps) {
   const isSystemDark = useSyncExternalStore(subscribeSystemDark, getSystemDark, getServerSystemDark);
   const resolved: ThemeMode = mode === 'system' ? (isSystemDark ? 'dark' : 'light') : mode;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const prevResolved = useRef(resolved);
+
+  // 라이트↔다크를 바꿀 때는 색 전환 효과를 잠깐 끈다. 안 끄면 화면의 모든 버튼·카드 색이 제각각 천천히 바뀐다.
+  useLayoutEffect(() => {
+    if (prevResolved.current === resolved) return;
+    prevResolved.current = resolved;
+    const root = rootRef.current;
+    if (!root) return;
+    root.setAttribute('data-theme-switching', '');
+    void root.offsetHeight; // 새 색을 전환 없이 한 번에 적용
+    const frame = requestAnimationFrame(() => root.removeAttribute('data-theme-switching'));
+    return () => cancelAnimationFrame(frame);
+  }, [resolved]);
+
   return (
-    <div className="napda-root" data-theme={resolved}>
+    <div ref={rootRef} className="napda-root" data-theme={resolved}>
       {children}
     </div>
   );

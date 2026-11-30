@@ -35,6 +35,7 @@ import {
   SAMPLE_CREDIT_HISTORY,
   SAMPLE_CREDIT_PACKAGES,
   SAMPLE_CREDITS_PER_VIDEO,
+  SAMPLE_VOICES,
   SAMPLE_GUIDE_SCENES,
   SAMPLE_IN_PROGRESS,
   SAMPLE_LOGIN_SHOWCASE,
@@ -517,7 +518,7 @@ export const SignupNicknameEmpty: Story = {
 
 export const ProductInfo: Story = {
   name: '안1-2 제품 정보',
-  render: () => <ProductInfoScreen initialValue={{ category: '주방' }} onBack={fn()} onNext={fn()} />,
+  render: () => <ProductInfoScreen onBack={fn()} onNext={fn()} />,
 };
 
 export const HookType: Story = {
@@ -549,6 +550,8 @@ export const ShootingGuide: Story = {
 /** 영상 올리기 스토리들이 함께 쓰는 예시 영상·콜백 */
 const uploadArgs = {
   hookType: 'B' as const,
+  voices: SAMPLE_VOICES,
+  onVoiceChange: fn(),
   onBack: fn(),
   onReviewGuide: fn(),
   onCreate: fn(),
@@ -763,12 +766,7 @@ export const ThumbnailDownloadNoPreview: Story = {
   ),
 };
 
-export const ThumbnailDownloadPublishConfirm: Story = {
-  name: '안1-9 썸네일·내려받기 · 탐색 올리기 동의',
-  render: () => <ThumbnailDownloadScreen {...thumbnailArgs} initialIsConfirmingPublish />,
-};
-
-export const ThumbnailDownloadPublic: Story = {
-  name: '안1-9 썸네일·내려받기 · 탐색 공개 중',
-  render: () => <ThumbnailDownloadScreen {...thumbnailArgs} initialIsPublic />,
+export const ThumbnailDownloadPrivate: Story = {
+  name: '안1-9 썸네일·내려받기 · 탐색에서 내림',
+  render: () => <ThumbnailDownloadScreen {...thumbnailArgs} initialIsPublic={false} />,
 };

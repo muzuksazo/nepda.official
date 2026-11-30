@@ -10,7 +10,11 @@ import { Mascot, VideoFrame } from './media';
 import { ConfirmSheet } from './Sheet';
 import { CreditChange, CreditPackagePicker } from './credit';
 import { ThumbnailPicker } from './thumbnail';
-import { SAMPLE_CREDIT_PACKAGES, SAMPLE_CREDITS_PER_VIDEO, SAMPLE_THUMBNAIL_TEMPLATES } from '../screens/sampleProjects';
+import {
+  SAMPLE_CREDIT_PACKAGES,
+  SAMPLE_CREDITS_PER_VIDEO,
+  SAMPLE_THUMBNAIL_TEMPLATES,
+} from '../screens/sampleProjects';
 import {
   Badge,
   Button,

@@ -49,6 +49,7 @@ import {
   type CreditPackage,
   type NavTab,
   type ShareHandlers,
+  type TtsVoice,
   type VideoComment,
 } from './ui/components';
 import event1 from './assets/events/event1.webp';
@@ -275,11 +276,12 @@ function splitProjects(projects: ProjectSummary[]): {
   return { inProgress, completed };
 }
 
-function mapCategoryToApi(category: string | null): ProductInputCategory {
-  if (category === '주방') return ProductInputCategory.kitchen;
-  if (category === '문구') return ProductInputCategory.stationery;
-  return ProductInputCategory.living;
-}
+/**
+ * 영상 올리기 화면에서 고르는 나레이션 목소리 (Inworld TTS voice id + 예시 음성 주소).
+ * 비어 있으면 목소리 줄을 숨기고 voice_id 없이 보내 서버 기본 목소리로 만든다.
+ * TODO: 실제로 쓸 Inworld 목소리 id와 예시 음성 파일이 정해지면 채운다.
+ */
+const NARRATION_VOICES: readonly TtsVoice[] = [];
 
 function parseFactsFromIntro(name: string, intro: string): string[] {
   const raw = intro
@@ -534,6 +536,8 @@ export function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [creditLedger, setCreditLedger] = useState<CreditEntry[]>([]);
   const [publicProjectIds, setPublicProjectIds] = useState<Record<string, boolean>>({});
+  // 이번에 막 렌더가 끝난 프로젝트. 썸네일 화면에 처음 오면 탐색에 자동으로 올린다(한 번만)
+  const freshRenderIdsRef = useRef<Set<string>>(new Set());
   const [publishedCaption, setPublishedCaption] = useState<string>('');
   const [hookHeadline, setHookHeadline] = useState<string>('');
 
@@ -558,6 +562,7 @@ export function App() {
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
   const [guideScenes, setGuideScenes] = useState<GuideScene[] | undefined>(undefined);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [narrationVoiceId, setNarrationVoiceId] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | undefined>(undefined);
   const [videoDownloadUrl, setVideoDownloadUrl] = useState<string | undefined>(undefined);
   const [videoDurationSec, setVideoDurationSec] = useState<number | undefined>(undefined);
@@ -947,6 +952,7 @@ export function App() {
                 if (cancelled) return;
                 if (delivRes.status === 200 && delivRes.data.video?.stream_url) {
                   applyDeliverables(delivRes.data);
+                  freshRenderIdsRef.current.add(pid);
                   setGenJob({
                     status: 'done',
                     progress: 100,
@@ -1207,7 +1213,8 @@ export function App() {
       const res = await createProjectV1ProjectsPost({
         product: {
           name: info.name.trim(),
-          category: mapCategoryToApi(info.category),
+          // 화면에서 카테고리를 묻지 않는다. API가 값을 요구해 기본값(생활)을 보낸다.
+          category: ProductInputCategory.living,
           verified_facts: parseFactsFromIntro(info.name, info.intro),
         },
         selected_types: [hookType],
@@ -1430,6 +1437,15 @@ export function App() {
             skip_drafts: !scenarioId,
             resolution: '720p',
             dry_run: false,
+            // 목소리를 고를 수 있을 때만 보낸다(고르지 않았으면 추천 목소리). 아니면 서버 기본 목소리
+            ...(NARRATION_VOICES.length > 0
+              ? {
+                  voice_id:
+                    narrationVoiceId ??
+                    NARRATION_VOICES.find((v) => v.isRecommended)?.id ??
+                    NARRATION_VOICES[0].id,
+                }
+              : {}),
           },
           { signal: abortController.signal },
         );
@@ -1499,6 +1515,7 @@ export function App() {
       pollRenderCompletion,
       productInfo.name,
       projectId,
+      narrationVoiceId,
       queryClient,
       scenarioId,
       walletCredits,
@@ -1767,6 +1784,7 @@ export function App() {
     },
     [productInfo.name, projectId, queryClient],
   );
+
 
   const pollOrderCompletion = useCallback(
     (orderId: string, expectedAdded: number, expectedPrice?: number) => {
@@ -2255,6 +2273,9 @@ export function App() {
           cost={creditsPerVideo}
           credits={wallet?.credits}
           isInternalAccount={isInternalAccount}
+          voices={NARRATION_VOICES}
+          initialVoiceId={narrationVoiceId}
+          onVoiceChange={setNarrationVoiceId}
           onBack={() => setCreationStep(skippedDrafts ? 'hook' : 'guide')}
           onReviewGuide={skippedDrafts ? undefined : () => setCreationStep('guide')}
           onCreate={(files) => {
@@ -2328,7 +2349,15 @@ export function App() {
             }
             setCreationStep('upload');
           }}
-          onMakeThumbnail={() => setCreationStep('thumbnail')}
+          onMakeThumbnail={() => {
+            setCreationStep('thumbnail');
+            // 탐색 올리기는 기본으로 켜져 있다: 막 만든 영상이 썸네일 화면에 처음 갈 때 바로 공개한다.
+            // 프로젝트마다 한 번만 한다. 사용자가 끄면 그대로 두고, 예전 영상을 다시 받으러 올 때는 건드리지 않는다.
+            if (projectId && freshRenderIdsRef.current.has(projectId)) {
+              freshRenderIdsRef.current.delete(projectId);
+              if (!publicProjectIds[projectId]) void handleTogglePublish(true, publishedCaption || undefined);
+            }
+          }}
         />
       );
     } else if (creationStep === 'thumbnail') {
@@ -2355,7 +2384,7 @@ export function App() {
           isDownloadingThumbnail={isDownloadingThumb}
           thumbnailError={thumbError}
           initialIsPublic={currentPublic}
-          needsPublishConsent={!currentPublic}
+          needsPublishConsent={false}
           onPublicChange={(next, caption) => {
             void handleTogglePublish(next, caption);
           }}

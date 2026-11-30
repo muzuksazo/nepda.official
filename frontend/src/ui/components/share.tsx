@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Share, X } from '../icons';
 import { Button } from './primitives';
+import { SheetPresence } from './Sheet';
 
 /** 공유할 영상 (커뮤니티 영상) */
 export interface ShareVideo {
@@ -50,7 +51,11 @@ function shortUrl(url: string): string {
  * 그 창을 못 쓰는 곳(PC·일부 앱 안 브라우저)에서는 링크 복사만 남긴다.
  */
 export function ShareSheet({ video, ...rest }: ShareSheetProps) {
-  return video ? <ShareSheetDialog key={video.id} video={video} {...rest} /> : null;
+  return (
+    <SheetPresence isOpen={Boolean(video)}>
+      {video ? <ShareSheetDialog key={video.id} video={video} {...rest} /> : null}
+    </SheetPresence>
+  );
 }
 
 function ShareSheetDialog({

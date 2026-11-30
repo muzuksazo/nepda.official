@@ -60,6 +60,11 @@ body {
   border: 0;
 }
 
+/* 누르는 요소: 두 번 눌러 확대 대기(약 300ms)를 없애 바로 반응하게 */
+.napda-root :is(button, a, [role='button'], label, input, select, textarea) {
+  touch-action: manipulation;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .napda-root *,
   .napda-root *::before,
@@ -67,4 +72,11 @@ body {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
   }
+}
+
+/* 라이트↔다크 전환 순간에는 색 전환을 끈다 (NapdaProvider가 한 프레임 동안 붙인다) */
+.napda-root[data-theme-switching] *,
+.napda-root[data-theme-switching] *::before,
+.napda-root[data-theme-switching] *::after {
+  transition: none !important;
 }

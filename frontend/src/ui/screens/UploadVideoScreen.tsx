@@ -11,8 +11,9 @@ import {
   MobileScreen,
   ScreenTitle,
   Stack,
-  TimeEstimate,
+  NarrationVoiceCard,
   type TimeEstimateStage,
+  type TtsVoice,
 } from '../components';
 import type { HookType } from './flowData';
 
@@ -31,10 +32,18 @@ export interface UploadVideoScreenProps {
   onCharge?: (files: File[], shortfall: number) => void;
   /** 처음부터 크레딧 부족 시트를 열어 둔다 (스토리·테스트용) */
   initialIsShort?: boolean;
-  /** 예상 소요 시간(서버가 알려 주는 값). 없으면 기본 안내 값을 쓴다 */
+  /** 예상 소요 시간(서버가 알려 주는 값). 크레딧 값을 모를 때 버튼 위 한 줄에 총 시간만 쓴다 */
   estimate?: { total: string; stages: TimeEstimateStage[] };
   /** 내부 테스트 계정 여부 (크레딧·일일 한도 면제) */
   isInternalAccount?: boolean;
+  /**
+   * 본편 나레이션 목소리 후보. 넘기면 나레이션 카드가 생겨 예시를 들어 보고 바로 바꾼다.
+   * 비어 있으면 줄을 숨기고 서버 기본 목소리로 만든다.
+   */
+  voices?: readonly TtsVoice[];
+  /** 처음 고른 목소리. 없으면 "추천" 목소리, 그것도 없으면 첫 목소리 */
+  initialVoiceId?: string | null;
+  onVoiceChange?: (id: string) => void;
 }
 
 // 실측(staging, 2026-11-29): B안 렌더 9분 10초, A안 풀 사이클 평균 494초. 단계별 시간은 재지 않아 적지 않는다.
@@ -60,10 +69,16 @@ export function UploadVideoScreen({
   onCharge,
   initialIsShort = false,
   isInternalAccount = false,
+  voices = [],
+  initialVoiceId,
+  onVoiceChange,
 }: UploadVideoScreenProps) {
   const [files, setFiles] = useState<File[]>(initialFiles);
   const file = files.length > 0;
   const [isShortOpen, setIsShortOpen] = useState(initialIsShort);
+  const [voiceId, setVoiceId] = useState<string | null>(
+    () => initialVoiceId ?? voices.find((v) => v.isRecommended)?.id ?? voices[0]?.id ?? null,
+  );
   // 단가·잔액을 모르면 막지 않고 서버에 맡긴다. 내부 테스트 계정은 크레딧 차감 면제.
   const shortfall = isInternalAccount
     ? 0
@@ -135,10 +150,17 @@ export function UploadVideoScreen({
           </Stack>
         </Card>
 
-        {/* 누르기 전에 기다릴 시간을 알려 준다: 총 시간 하나 + 단계별 시간 */}
-        <TimeEstimate total={estimate.total} stages={estimate.stages}>
-          <span>만드는 동안 다른 화면 봐도 괜찮아요.</span>
-        </TimeEstimate>
+        {/* 본편에 읽어 줄 목소리: 따로 한 장. 추천 목소리가 미리 골라져 있어 건드리지 않아도 된다 */}
+        {voices.length > 0 && voiceId ? (
+          <NarrationVoiceCard
+            voices={voices}
+            value={voiceId}
+            onChange={(id) => {
+              setVoiceId(id);
+              onVoiceChange?.(id);
+            }}
+          />
+        ) : null}
       </MobileScreen>
 
       {/* 모자랄 때만: 막는 대신 바로 충전으로 이어 준다 */}
