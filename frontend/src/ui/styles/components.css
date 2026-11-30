@@ -125,8 +125,10 @@
   color: var(--on-inverse);
 }
 
-.n-btn--primary:hover:not(:disabled) {
-  background: var(--inverse-hover);
+@media (hover: hover) and (pointer: fine) {
+  .n-btn--primary:hover:not(:disabled) {
+    background: var(--inverse-hover);
+  }
 }
 
 .n-btn--secondary {
@@ -141,8 +143,10 @@
   color: var(--text);
 }
 
-.n-btn--tonal:hover:not(:disabled) {
-  background: var(--surface);
+@media (hover: hover) and (pointer: fine) {
+  .n-btn--tonal:hover:not(:disabled) {
+    background: var(--surface);
+  }
 }
 
 /* 다크 카드는 이미 --surface-weak 면이라, 카드 안 보조 버튼은 한 단계 밝힌다 */
@@ -150,13 +154,17 @@
   background: var(--surface);
 }
 
-[data-theme='dark'] .n-card .n-btn--tonal:hover:not(:disabled) {
-  background: var(--surface-strong);
+@media (hover: hover) and (pointer: fine) {
+  [data-theme='dark'] .n-card .n-btn--tonal:hover:not(:disabled) {
+    background: var(--surface-strong);
+  }
 }
 
-.n-btn--secondary:hover:not(:disabled),
-.n-btn--ghost:hover:not(:disabled) {
-  background: var(--surface-weak);
+@media (hover: hover) and (pointer: fine) {
+  .n-btn--secondary:hover:not(:disabled),
+  .n-btn--ghost:hover:not(:disabled) {
+    background: var(--surface-weak);
+  }
 }
 
 .n-btn--ghost {
@@ -187,10 +195,13 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.n-icon-btn:hover {
-  background: var(--surface-weak);
+@media (hover: hover) and (pointer: fine) {
+  .n-icon-btn:hover {
+    background: var(--surface-weak);
+  }
 }
 
 .n-icon-btn--solid {
@@ -201,8 +212,10 @@
   color: var(--napda-black);
 }
 
-.n-icon-btn--solid:hover {
-  background: #e5e5e5;
+@media (hover: hover) and (pointer: fine) {
+  .n-icon-btn--solid:hover {
+    background: #e5e5e5;
+  }
 }
 
 /* ---------- 입력 ---------- */
@@ -250,8 +263,10 @@
   color: var(--text-weak);
 }
 
-.n-input:hover {
-  border-color: var(--text-3);
+@media (hover: hover) and (pointer: fine) {
+  .n-input:hover {
+    border-color: var(--text-3);
+  }
 }
 
 .n-input:focus-visible {
@@ -260,9 +275,11 @@
   box-shadow: 0 0 0 1px var(--border-strong);
 }
 
-.n-input.is-invalid,
-.n-input.is-invalid:hover {
-  border-color: var(--danger);
+@media (hover: hover) and (pointer: fine) {
+  .n-input.is-invalid,
+  .n-input.is-invalid:hover {
+    border-color: var(--danger);
+  }
 }
 
 .n-input.is-invalid:focus-visible {
@@ -366,11 +383,14 @@ textarea.n-input {
   pointer-events: none;
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+    border-color var(--dur-fast) var(--ease-out),
+    scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.n-chip:hover .n-chip__tile {
-  border-color: var(--text-3);
+@media (hover: hover) and (pointer: fine) {
+  .n-chip:hover .n-chip__tile {
+    border-color: var(--text-3);
+  }
 }
 
 .n-chip__check {
@@ -578,8 +598,10 @@ textarea.n-input {
   color: var(--napda-white);
 }
 
-[data-theme='dark'] .n-btn--primary:has(.n-create-plus):hover:not(:disabled) {
-  background: #353532;
+@media (hover: hover) and (pointer: fine) {
+  [data-theme='dark'] .n-btn--primary:has(.n-create-plus):hover:not(:disabled) {
+    background: #353532;
+  }
 }
 
 .n-meter__track {
@@ -647,8 +669,10 @@ textarea.n-input {
   border-radius: 50%;
 }
 
-.n-round-btn:hover {
-  background: var(--bg-weak);
+@media (hover: hover) and (pointer: fine) {
+  .n-round-btn:hover {
+    background: var(--bg-weak);
+  }
 }
 
 .n-round-btn:active {
@@ -671,11 +695,14 @@ textarea.n-input {
   cursor: pointer;
   transition:
     border-color var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
+    background-color var(--dur-fast) var(--ease-out),
+    scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.n-select-card:hover {
-  border-color: var(--border);
+@media (hover: hover) and (pointer: fine) {
+  .n-select-card:hover {
+    border-color: var(--border);
+  }
 }
 
 .n-select-card input {
@@ -924,10 +951,17 @@ textarea.n-input {
   cursor: pointer;
   transition:
     border-color var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
+    background-color var(--dur-fast) var(--ease-out),
+    scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.n-drop:hover,
+@media (hover: hover) and (pointer: fine) {
+  .n-drop:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-weak);
+  }
+}
+
 .n-drop.is-over {
   border-color: var(--border-strong);
   background: var(--bg-weak);
@@ -1396,8 +1430,10 @@ textarea.n-input {
   transform: scale(0.9);
 }
 
-.n-bottom-nav__item:hover:not(.is-active) {
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .n-bottom-nav__item:hover:not(.is-active) {
+    color: var(--text);
+  }
 }
 
 /* 현재 탭: 라임 없이 글자색(라이트 검정·다크 흰색)으로 아이콘을 꽉 채운다 */
@@ -1493,8 +1529,10 @@ textarea.n-input {
   box-shadow: none;
 }
 
-.n-avatar-btn:hover .n-avatar {
-  background: var(--surface-strong);
+@media (hover: hover) and (pointer: fine) {
+  .n-avatar-btn:hover .n-avatar {
+    background: var(--surface-strong);
+  }
 }
 
 .n-avatar-btn:active .n-avatar {
@@ -1522,8 +1560,10 @@ textarea.n-input {
   cursor: pointer;
 }
 
-.n-bell:hover {
-  background: var(--surface-weak);
+@media (hover: hover) and (pointer: fine) {
+  .n-bell:hover {
+    background: var(--surface-weak);
+  }
 }
 
 .n-bell:active svg {
@@ -1574,8 +1614,10 @@ textarea.n-input {
   inset: -6px -4px;
 }
 
-.n-credit:hover {
-  background: var(--surface-strong);
+@media (hover: hover) and (pointer: fine) {
+  .n-credit:hover {
+    background: var(--surface-strong);
+  }
 }
 
 .n-credit:active {
@@ -1895,8 +1937,10 @@ button.n-list-row {
   cursor: pointer;
 }
 
-button.n-list-row:hover {
-  background: var(--bg-weak);
+@media (hover: hover) and (pointer: fine) {
+  button.n-list-row:hover {
+    background: var(--bg-weak);
+  }
 }
 
 button.n-list-row:active {
@@ -1959,6 +2003,7 @@ button.n-list-row:active {
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .n-header-text-btn:focus-visible {
@@ -2044,10 +2089,13 @@ button.n-list-row:active {
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.n-link-btn:hover {
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .n-link-btn:hover {
+    color: var(--text);
+  }
 }
 
 /* ---------- 내 정보: 계정 머리 ---------- */
@@ -2668,11 +2716,14 @@ button.n-list-row:active {
   cursor: pointer;
   transition:
     border-color var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
+    background-color var(--dur-fast) var(--ease-out),
+    scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.n-package:hover {
-  border-color: var(--text-3);
+@media (hover: hover) and (pointer: fine) {
+  .n-package:hover {
+    border-color: var(--text-3);
+  }
 }
 
 .n-package input {
@@ -3008,8 +3059,10 @@ button.n-list-row:active {
     transform 0.1s ease;
 }
 
-.n-post__remix:hover {
-  background: var(--surface);
+@media (hover: hover) and (pointer: fine) {
+  .n-post__remix:hover {
+    background: var(--surface);
+  }
 }
 
 .n-post__remix:active {
@@ -3074,6 +3127,7 @@ button.n-list-row:active {
   font-size: 14px;
   line-height: 20px;
   cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .n-post__comments:focus-visible {
@@ -3132,6 +3186,7 @@ button.n-list-row:active {
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-comments__close:focus-visible {
@@ -3214,6 +3269,7 @@ button.n-list-row:active {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-comment__delete:focus-visible {
@@ -3264,6 +3320,7 @@ button.n-list-row:active {
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-comments__send:disabled {
@@ -3313,8 +3370,10 @@ button.n-list-row:active {
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
-button.n-noti:hover {
-  background: var(--bg-weak);
+@media (hover: hover) and (pointer: fine) {
+  button.n-noti:hover {
+    background: var(--bg-weak);
+  }
 }
 
 button.n-noti:active {
@@ -3419,8 +3478,10 @@ button.n-noti:focus-visible {
     transform var(--dur-fast) var(--ease-out);
 }
 
-.n-stat:hover {
-  background: var(--surface);
+@media (hover: hover) and (pointer: fine) {
+  .n-stat:hover {
+    background: var(--surface);
+  }
 }
 
 .n-stat:active {
@@ -3536,6 +3597,7 @@ button.n-noti:focus-visible {
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-share__close:focus-visible {
@@ -3633,6 +3695,7 @@ button.n-noti:focus-visible {
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-terms__close:focus-visible {
@@ -3770,6 +3833,7 @@ button.n-noti:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .n-agree__view:focus-visible {
@@ -4062,6 +4126,7 @@ button.n-noti:focus-visible {
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .n-creator-link:focus-visible {
@@ -4113,10 +4178,13 @@ button.n-noti:focus-visible {
   background: transparent;
   color: #fff;
   cursor: pointer;
+  transition: scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.n-viewer__icon-btn:hover {
-  background: rgb(255 255 255 / 0.12);
+@media (hover: hover) and (pointer: fine) {
+  .n-viewer__icon-btn:hover {
+    background: rgb(255 255 255 / 0.12);
+  }
 }
 
 .n-viewer__count {
@@ -4672,7 +4740,8 @@ button.n-noti:focus-visible {
   transition:
     border-color var(--dur-fast) var(--ease-out),
     background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-narration__option input {
@@ -4692,4 +4761,67 @@ button.n-noti:focus-visible {
 .n-narration__option:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* ---------- 눌림 (2차 점검) ----------
+   누르는 순간 0ms에 반응하고, 놓으면 120ms에 되돌아온다. transform을 쓰는 요소와 겹치지 않게 scale 속성을 쓴다.
+   카드형 고르기 0.98, 아이콘 버튼 0.9, 글자 버튼은 흐려지기만 한다. */
+.n-chip:active .n-chip__tile,
+.n-select-card:active,
+.n-package:active,
+.n-narration__option:active,
+.n-drop:active {
+  scale: 0.98;
+  transition-duration: 0ms;
+}
+
+.n-icon-btn:active,
+.n-comments__close:active,
+.n-share__close:active,
+.n-terms__close:active,
+.n-viewer__icon-btn:active,
+.n-comment__delete:active,
+.n-comments__send:active:not(:disabled) {
+  scale: 0.9;
+  transition-duration: 0ms;
+}
+
+.n-header-text-btn:active,
+.n-link-btn:active,
+.n-creator-link:active,
+.n-agree__view:active,
+.n-post__comments:active {
+  opacity: 0.6;
+  transition-duration: 0ms;
+}
+
+.n-chip__tile,
+.n-select-card,
+.n-package,
+.n-narration__option,
+.n-drop,
+.n-icon-btn,
+.n-comments__close,
+.n-share__close,
+.n-terms__close,
+.n-viewer__icon-btn,
+.n-comment__delete,
+.n-comments__send,
+.n-header-text-btn,
+.n-link-btn,
+.n-creator-link,
+.n-agree__view,
+.n-post__comments {
+  touch-action: manipulation;
+}
+
+/* 고르기 칩의 체크가 나타날 때 작게 시작해 자리 잡는다 */
+.n-chip__check {
+  transition: scale 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@starting-style {
+  .n-chip input:checked + .n-chip__tile .n-chip__check {
+    scale: 0.4;
+  }
 }

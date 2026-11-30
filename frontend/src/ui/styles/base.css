@@ -73,3 +73,10 @@ body {
     animation-duration: 0ms !important;
   }
 }
+
+/* 라이트↔다크 전환 순간에는 색 전환을 끈다 (NapdaProvider가 한 프레임 동안 붙인다) */
+.napda-root[data-theme-switching] *,
+.napda-root[data-theme-switching] *::before,
+.napda-root[data-theme-switching] *::after {
+  transition: none !important;
+}
