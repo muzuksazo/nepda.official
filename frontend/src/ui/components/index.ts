@@ -16,3 +16,4 @@ export * from './terms';
 export * from './termsData';
 export * from './thumbnail';
 export * from './thumbnailTemplates';
+export * from './voice';

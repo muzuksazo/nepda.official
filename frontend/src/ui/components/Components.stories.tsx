@@ -10,6 +10,11 @@ import { Mascot, VideoFrame } from './media';
 import { ConfirmSheet } from './Sheet';
 import { CreditChange, CreditPackagePicker } from './credit';
 import { ThumbnailPicker } from './thumbnail';
+import { VoicePicker, type TtsVoice } from './voice';
+import voiceYuna from '../../assets/samples/voices/yuna.m4a';
+import voiceFlo from '../../assets/samples/voices/flo.m4a';
+import voiceEddy from '../../assets/samples/voices/eddy.m4a';
+import voiceReed from '../../assets/samples/voices/reed.m4a';
 import { SAMPLE_CREDIT_PACKAGES, SAMPLE_CREDITS_PER_VIDEO, SAMPLE_THUMBNAIL_TEMPLATES } from '../screens/sampleProjects';
 import {
   Badge,
@@ -326,4 +331,28 @@ export const BrandBits: Story = {
       <SkeletonText widths={[100, 80, 56]} />
     </>
   ),
+};
+
+/** 예시 음성은 macOS 기본 음성으로 만든 임시 파일이다. 실제 TTS(Inworld) 목소리가 정해지면 바꾼다. */
+const SAMPLE_VOICES: TtsVoice[] = [
+  { id: 'yuna', name: '유나', description: '밝고 또렷한 여성 목소리', sampleUrl: voiceYuna, isRecommended: true },
+  { id: 'flo', name: '플로', description: '차분하고 부드러운 여성 목소리', sampleUrl: voiceFlo },
+  { id: 'eddy', name: '에디', description: '편안하게 말하는 남성 목소리', sampleUrl: voiceEddy },
+  { id: 'reed', name: '리드', description: '낮고 믿음직한 남성 목소리', sampleUrl: voiceReed },
+];
+
+export const Voices: Story = {
+  name: '나레이션 목소리 고르기',
+  render: function Render() {
+    const [voice, setVoice] = useState<string | null>('yuna');
+    return (
+      <VoicePicker
+        label="나레이션 목소리"
+        description="오른쪽 재생 버튼으로 먼저 들어 보고 골라 주세요"
+        voices={SAMPLE_VOICES}
+        value={voice}
+        onChange={setVoice}
+      />
+    );
+  },
 };
