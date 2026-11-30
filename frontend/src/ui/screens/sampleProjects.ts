@@ -1,3 +1,8 @@
+import voiceYuna from '../../assets/samples/voices/yuna.m4a';
+import voiceFlo from '../../assets/samples/voices/flo.m4a';
+import voiceEddy from '../../assets/samples/voices/eddy.m4a';
+import voiceReed from '../../assets/samples/voices/reed.m4a';
+import type { TtsVoice } from '../components';
 import clip01 from '../../assets/samples/community/clip-01.webm';
 import thumb01 from '../../assets/samples/community/thumb-01.webp';
 import thumb02 from '../../assets/samples/community/thumb-02.webp';
@@ -196,3 +201,11 @@ export function sampleCreator(name: string): { profile: CreatorProfile; videos: 
     videos,
   };
 }
+
+/** 나레이션 목소리 예시. 소리는 macOS 기본 음성으로 만든 임시 파일이다 — 실제 TTS(Inworld) 목소리가 정해지면 바꾼다. */
+export const SAMPLE_VOICES: TtsVoice[] = [
+  { id: 'yuna', name: '유나', description: '밝고 또렷한 여성 목소리', sampleUrl: voiceYuna, isRecommended: true },
+  { id: 'flo', name: '플로', description: '차분하고 부드러운 여성 목소리', sampleUrl: voiceFlo },
+  { id: 'eddy', name: '에디', description: '편안하게 말하는 남성 목소리', sampleUrl: voiceEddy },
+  { id: 'reed', name: '리드', description: '낮고 믿음직한 남성 목소리', sampleUrl: voiceReed },
+];

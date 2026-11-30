@@ -35,6 +35,7 @@ import {
   SAMPLE_CREDIT_HISTORY,
   SAMPLE_CREDIT_PACKAGES,
   SAMPLE_CREDITS_PER_VIDEO,
+  SAMPLE_VOICES,
   SAMPLE_GUIDE_SCENES,
   SAMPLE_IN_PROGRESS,
   SAMPLE_LOGIN_SHOWCASE,
@@ -549,6 +550,8 @@ export const ShootingGuide: Story = {
 /** 영상 올리기 스토리들이 함께 쓰는 예시 영상·콜백 */
 const uploadArgs = {
   hookType: 'B' as const,
+  voices: SAMPLE_VOICES,
+  onVoiceChange: fn(),
   onBack: fn(),
   onReviewGuide: fn(),
   onCreate: fn(),

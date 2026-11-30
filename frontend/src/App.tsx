@@ -48,6 +48,7 @@ import {
   type CreditPackage,
   type NavTab,
   type ShareHandlers,
+  type TtsVoice,
   type VideoComment,
 } from './ui/components';
 import event1 from './assets/events/event1.webp';
@@ -274,6 +275,13 @@ function splitProjects(projects: ProjectSummary[]): {
   return { inProgress, completed };
 }
 
+/**
+ * 영상 올리기 화면에서 고르는 나레이션 목소리 (Inworld TTS voice id + 예시 음성 주소).
+ * 비어 있으면 목소리 줄을 숨기고 voice_id 없이 보내 서버 기본 목소리로 만든다.
+ * TODO: 실제로 쓸 Inworld 목소리 id와 예시 음성 파일이 정해지면 채운다.
+ */
+const NARRATION_VOICES: readonly TtsVoice[] = [];
+
 function parseFactsFromIntro(name: string, intro: string): string[] {
   const raw = intro
     .split(/[\n.,!?]+/)
@@ -431,6 +439,7 @@ export function App() {
   const [storyboardError, setStoryboardError] = useState<string | null>(null);
   const [guideScenes, setGuideScenes] = useState<GuideScene[] | undefined>(undefined);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [narrationVoiceId, setNarrationVoiceId] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | undefined>(undefined);
   const [videoDownloadUrl, setVideoDownloadUrl] = useState<string | undefined>(undefined);
   const [deliverableThumb, setDeliverableThumb] = useState<DeliverableThumbnailState | null>(null);
@@ -1277,6 +1286,15 @@ export function App() {
             skip_drafts: !scenarioId,
             resolution: '720p',
             dry_run: false,
+            // 목소리를 고를 수 있을 때만 보낸다(고르지 않았으면 추천 목소리). 아니면 서버 기본 목소리
+            ...(NARRATION_VOICES.length > 0
+              ? {
+                  voice_id:
+                    narrationVoiceId ??
+                    NARRATION_VOICES.find((v) => v.isRecommended)?.id ??
+                    NARRATION_VOICES[0].id,
+                }
+              : {}),
           },
           { signal: abortController.signal },
         );
@@ -1347,6 +1365,7 @@ export function App() {
       pollRenderCompletion,
       productInfo.name,
       projectId,
+      narrationVoiceId,
       queryClient,
       scenarioId,
       walletCredits,
@@ -1558,6 +1577,7 @@ export function App() {
     },
     [productInfo.name, projectId, queryClient],
   );
+
 
   const pollOrderCompletion = useCallback(
     (orderId: string, expectedAdded: number, expectedPrice?: number) => {
@@ -2045,6 +2065,9 @@ export function App() {
           cost={creditsPerVideo}
           credits={wallet?.credits}
           isInternalAccount={isInternalAccount}
+          voices={NARRATION_VOICES}
+          initialVoiceId={narrationVoiceId}
+          onVoiceChange={setNarrationVoiceId}
           onBack={() => setCreationStep(skippedDrafts ? 'hook' : 'guide')}
           onReviewGuide={skippedDrafts ? undefined : () => setCreationStep('guide')}
           onCreate={(files) => {
