@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "napda-promo-studio",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "ads/napda-promo", "run", "dev", "--", "--no-open", "--port", "3123"],
+      "port": 3123
+    }
+  ]
+}
