@@ -26,6 +26,10 @@ export interface GeneratingScreenProps {
   progress?: number;
   /** 지금 하는 단계 (GENERATING_STAGES 순서, 0부터). failed면 멈춘 단계 */
   stageIndex?: number;
+  /** 보통 걸리는 시간 문구(서버 실측). 없으면 기본 문구를 쓴다 */
+  typicalLabel?: string;
+  /** 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다(초). 서버 실측의 10건 중 9건이 끝나는 시간 */
+  typicalMaxSec?: number;
   /** 만들기를 시작한 시각(ms). 남은 시간을 지어내지 않고 지난 시간을 보여 준다 */
   startedAt?: number;
   productName?: string;
@@ -60,8 +64,8 @@ export interface GeneratingScreenProps {
 }
 
 /**
- * 보통 걸리는 시간. 실측: staging B안 렌더 9분 10초(2026-11-29), A안 풀 사이클 평균 494초.
- * 이 값이 바뀌면 영상 올리기 화면의 예상 시간(UploadVideoScreen)도 같이 고친다.
+ * 보통 걸리는 시간의 기본 문구. 서버 실측(GET /v1/render-time-estimate)이 부족하거나 못 받았을 때만 쓴다.
+ * 근거: staging B안 렌더 9분 10초(2026-11-29), A안 풀 사이클 평균 494초. 서버 기본값(render_wait.DEFAULT_ESTIMATE_LABEL)과 같아야 한다.
  */
 export const TYPICAL_RENDER_LABEL = '보통 5~10분';
 const TYPICAL_RENDER_MAX_SEC = 10 * 60;
@@ -96,6 +100,8 @@ export function GeneratingScreen({
   queuePosition,
   progress,
   stageIndex = 0,
+  typicalLabel = TYPICAL_RENDER_LABEL,
+  typicalMaxSec = TYPICAL_RENDER_MAX_SEC,
   startedAt,
   productName,
   failure = { kind: 'temporary' },
@@ -144,11 +150,11 @@ export function GeneratingScreen({
   } else {
     title = '냅다곰이 영상 굽는 중';
     if (elapsed === undefined) {
-      description = `${TYPICAL_RENDER_LABEL} 걸려요.`;
-    } else if (elapsed > TYPICAL_RENDER_MAX_SEC) {
+      description = `${typicalLabel} 걸려요.`;
+    } else if (elapsed > typicalMaxSec) {
       description = `평소보다 오래 걸리고 있어요. ${elapsedText(elapsed)} 지났고, 계속 만들고 있어요.`;
     } else {
-      description = `${TYPICAL_RENDER_LABEL} 걸려요. ${elapsedText(elapsed)} 지났어요.`;
+      description = `${typicalLabel} 걸려요. ${elapsedText(elapsed)} 지났어요.`;
     }
   }
 

@@ -2,9 +2,53 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>냅다 NAPDA</title>
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)" />
+    <title>냅다 NAPDA · 훅 하나 붙이면 릴스 광고 끝</title>
+    <!-- 검색·공유 문구는 앱 안 문구(온보딩 화면)에서 가져온다. 여기에만 있는 수치·효과 주장을 새로 쓰지 않는다 -->
+    <meta
+      name="description"
+      content="제품 정보를 넣고 A·B·C 훅 중에 고른 뒤 찍어서 올리면, 훅이 붙은 릴스 광고 영상과 썸네일이 나와요. 아이디어만 있다면, 이제는 냅다."
+    />
+    <link rel="canonical" href="https://napda.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="냅다 NAPDA" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:url" content="https://napda.vercel.app/" />
+    <meta property="og:title" content="냅다 NAPDA · 훅 하나 붙이면 릴스 광고 끝" />
+    <meta
+      property="og:description"
+      content="제품 정보를 넣고 A·B·C 훅 중에 고른 뒤 찍어서 올리면, 훅이 붙은 릴스 광고 영상과 썸네일이 나와요."
+    />
+    <meta property="og:image" content="https://napda.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="클래퍼보드를 든 냅다곰과 냅다 NAPDA 로고" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="냅다 NAPDA · 훅 하나 붙이면 릴스 광고 끝" />
+    <meta
+      name="twitter:description"
+      content="제품 정보를 넣고 A·B·C 훅 중에 고른 뒤 찍어서 올리면, 훅이 붙은 릴스 광고 영상과 썸네일이 나와요."
+    />
+    <meta name="twitter:image" content="https://napda.vercel.app/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "냅다 NAPDA",
+        "url": "https://napda.vercel.app/",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web",
+        "inLanguage": "ko",
+        "description": "제품 정보를 넣고 A·B·C 훅 중에 고른 뒤 찍어서 올리면, 훅이 붙은 릴스 광고 영상과 썸네일이 나와요.",
+        "image": "https://napda.vercel.app/og-image.png"
+      }
+    </script>
     <!-- 서체: 본문 Pretendard, 포인트 Paperlogy(앱에 포함 · src/assets/fonts), 썸네일 커버용 Black Han Sans · Noto Serif KR, 부크크 명조(fonts.css) -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
@@ -15,6 +59,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>냅다 NAPDA는 자바스크립트를 켜야 쓸 수 있어요. 제품 정보를 넣고 훅을 고른 뒤 찍어서 올리면 릴스 광고 영상이 나와요.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
