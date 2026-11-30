@@ -29,7 +29,16 @@ from .endcard import append_endcard, build_endcard_clip, extract_best_product_fr
 from .media import MediaTools, find_tools
 from .body_edit import ScriptWriter, body_cache_key, make_body
 from .selfhosted import SelfHostedMedia
-from .render import HookRenderResult, JobCancelledError, _subtitle_style, extract_reference_frames, render_hook, write_scenario_and_srt
+from .render import (
+    HookRenderResult,
+    JobCancelledError,
+    _digest,
+    _ready,
+    _subtitle_style,
+    extract_reference_frames,
+    render_hook,
+    write_scenario_and_srt,
+)
 from .tts import InworldTts, MediaWithTts
 
 logger = logging.getLogger("hookpipe.service")
@@ -286,6 +295,100 @@ class HookPipeline:
             return requested
         pool = [v.strip() for v in str(getattr(self.settings, "inworld_voice_ids", "") or "").split(",") if v.strip()]
         return random.choice(pool) if pool else requested
+
+    # ---- 목소리 미리 듣기 ------------------------------------------------
+
+    def allows_preview_voice(self, voice: str) -> bool:
+        """미리 듣기로 읽어 줄 수 있는 목소리: 서버 기본 목소리, INWORLD_VOICE_IDS, 그리고 기본 목소리와 같은
+        Inworld 워크스페이스(`워크스페이스__이름`)의 목소리. 아무 문자열로 유료 호출을 부르지 못하게 막는다."""
+        voice = str(voice or "").strip()
+        if not voice or len(voice) > 120:
+            return False
+        default = str(getattr(self.settings, "inworld_voice_id", "") or "").strip()
+        pool = {v.strip() for v in str(getattr(self.settings, "inworld_voice_ids", "") or "").split(",") if v.strip()}
+        if voice == default or voice in pool:
+            return True
+        workspace = default.split("__", 1)[0] if "__" in default else ""
+        name = voice[len(workspace) + 2:] if workspace and voice.startswith(f"{workspace}__") else ""
+        return bool(name) and all(ch.isalnum() or ch in "-_" for ch in name)
+
+    @staticmethod
+    def preview_line(scenario: Dict[str, Any]) -> str:
+        """미리 듣기로 읽을 문장: 훅의 첫 대사(장면 순서대로 첫 나레이션)."""
+        beats = sorted(
+            (b for b in (scenario.get("beats") or []) if isinstance(b, dict)),
+            key=lambda b: int(b.get("order") or 0),
+        )
+        for beat in beats:
+            text = str(beat.get("narration") or "").strip()
+            if text:
+                return text
+        return ""
+
+    def voice_preview(self, project: Dict[str, Any], scenario: Dict[str, Any], voice: str) -> Path:
+        """훅 첫 대사를 이 목소리로 읽은 파일.
+
+        렌더의 나레이션과 같은 캐시 이름(`tts_{내용·목소리·공급자}`)으로 시나리오 캐시에 둔다. 그래서 이 목소리로
+        렌더하면 그 장면 나레이션을 다시 사지 않는다. 다른 서버 인스턴스도 쓰게 저장소에도 올려 둔다.
+        대사가 없으면 ValueError.
+        """
+        text = self.preview_line(scenario)
+        if not text:
+            raise ValueError("읽을 훅 대사가 없습니다.")
+        project_id = str(project["project_id"])
+        scenario_id = str(scenario.get("scenario_id") or "scenario")
+        provider = self._provider()
+        tts_ext = getattr(provider, "tts_extension", ".wav")
+        tts_label = getattr(provider, "tts_label", "") or getattr(self.settings, "tts_model", "")
+        cache = self.cache_dir(project_id, scenario_id)
+        cache.mkdir(parents=True, exist_ok=True)
+        name = f"tts_{_digest(text, voice, tts_label)}{tts_ext}"
+        out_path = cache / name
+        key = f"projects/{project_id}/voice_preview/{name}"
+        with self._lock(project_id, f"_voice:{scenario_id}:{voice}"):
+            if _ready(out_path):
+                return out_path
+            if self.storage is not None:
+                try:
+                    if self.storage.head_object(key) is not None:
+                        self.storage.download_file(key, out_path)
+                        if _ready(out_path):
+                            return out_path
+                except Exception as exc:
+                    logger.warning("저장해 둔 미리 듣기를 받지 못해 새로 만듭니다 (%s): %s", key, exc)
+            started = datetime.now(timezone.utc)
+            status = "ok"
+            try:
+                provider.generate_tts_beat(text, out_path, voice_name=voice)
+            except Exception:
+                status = "error"
+                out_path.unlink(missing_ok=True)
+                raise
+            finally:
+                from app.usage_telemetry import record_usage_safe  # 늦게 불러와 순환 import 를 피한다
+
+                label = str(tts_label)
+                record_usage_safe(
+                    self.project_store,
+                    self.settings,
+                    project_id=project_id,
+                    user_id=str(project.get("user_id") or "") or None,
+                    stage="tts",
+                    step_name="voice_preview",
+                    provider="inworld" if label.startswith("inworld:") else "google",
+                    model=label.split(":", 2)[1] if label.startswith("inworld:") and ":" in label else (label or "gemini-tts"),
+                    media_unit="char",
+                    media_qty=float(len(text)),
+                    latency_ms=int((datetime.now(timezone.utc) - started).total_seconds() * 1000),
+                    status=status,
+                    metadata={"voice": voice, "scenario_id": scenario_id},
+                )
+            if self.storage is not None:
+                try:
+                    self.storage.upload_file(out_path, key)
+                except Exception as exc:
+                    logger.warning("미리 듣기를 저장소에 올리지 못했습니다 (%s): %s", key, exc)
+            return out_path
 
     def _upload_clip_paths(self, project: Dict[str, Any], work_dir: Path) -> List[Path]:
         """올린 본편 클립을 촬영 순서(shot_no)대로 로컬 경로로 돌려준다. 저장소에만 있으면 매번 새로 내려받는다."""

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AdminUsagePage } from './admin/AdminUsagePage';
 import { useBrowserBack } from './app/useBrowserBack';
 import { readScenarioAbOverride } from './api/abConfig';
-import { customFetch, NapdaApiError } from './api/mutator';
+import { customFetch, getApiBaseUrl, NapdaApiError } from './api/mutator';
 import {
   getBillingOrderV1BillingOrdersOrderIdGet,
   getGetWalletV1BillingWalletGetQueryKey,
@@ -50,6 +50,7 @@ import {
   type CreditPackage,
   type NavTab,
   type ShareHandlers,
+  type TtsVoice,
   type VideoComment,
 } from './ui/components';
 import event1 from './assets/events/event1.webp';
@@ -1340,6 +1341,19 @@ export function App() {
     [applyDeliverables, pollRenderCompletion],
   );
 
+  // 영상 올리기의 목소리 미리 듣기: 이 시나리오의 훅 첫 대사를 그 목소리로 읽어 준다(서버가 처음 한 번만 만든다).
+  // 시나리오 없이 "바로 영상 올리기"로 왔으면 읽을 대사가 없어 미리 듣기 버튼을 숨긴다
+  const uploadVoices = useMemo<readonly TtsVoice[]>(() => {
+    if (!projectId || !scenarioId || skippedDrafts) {
+      return NARRATION_VOICES.map((voice) => ({ ...voice, sampleUrl: undefined }));
+    }
+    const base = getApiBaseUrl();
+    return NARRATION_VOICES.map((voice) => ({
+      ...voice,
+      sampleUrl: `${base}/v1/projects/${encodeURIComponent(projectId)}/scenarios/${encodeURIComponent(scenarioId)}/voice-preview/${encodeURIComponent(voice.id)}`,
+    }));
+  }, [projectId, scenarioId, skippedDrafts]);
+
   // 만들기를 멈추고 홈으로. 지금까지 한 단계는 서버에 남아 있어 홈의 "이어 하기"로 가장 먼 단계부터 다시 시작한다
   const exitCreation = useCallback(() => {
     setCreationStep(null);
@@ -2456,7 +2470,7 @@ export function App() {
           cost={creditsPerVideo}
           credits={wallet?.credits}
           isInternalAccount={isInternalAccount}
-          voices={NARRATION_VOICES}
+          voices={uploadVoices}
           initialVoiceId={narrationVoiceId}
           onVoiceChange={setNarrationVoiceId}
           onBack={() => setCreationStep(skippedDrafts ? 'hook' : 'guide')}

@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .auth import (
@@ -2009,6 +2010,39 @@ def build_projects_router(
             raise _api_error(status.HTTP_404_NOT_FOUND, "SCENARIO_NOT_FOUND", "시나리오를 찾을 수 없습니다.")
         project_store.update_project(project_id, selected_scenario_id=scenario_id)
         return SelectScenarioResponse(project_id=project_id, selected_scenario_id=scenario_id)
+
+    @router.get(
+        "/v1/projects/{project_id}/scenarios/{scenario_id}/voice-preview/{voice_id}",
+        tags=["Planning"],
+        response_class=FileResponse,
+        responses={200: {"content": {"audio/mpeg": {}, "audio/wav": {}}}},
+    )
+    def voice_preview(
+        project_id: str,
+        scenario_id: str,
+        voice_id: str,
+        user: AuthenticatedUser = Depends(require_user),
+    ) -> FileResponse:
+        """영상 올리기의 목소리 미리 듣기: 이 시나리오의 훅 첫 대사를 고른 목소리로 읽어 준다.
+
+        시나리오·목소리마다 처음 한 번만 TTS 를 부르고 그다음은 저장본을 준다. 렌더와 같은 캐시를 써서
+        고른 목소리로 렌더하면 그 대사는 다시 사지 않는다.
+        """
+        proj = _get_owned_project(project_id, user)
+        scn = project_store.get_scenario(project_id, scenario_id)
+        if not scn:
+            raise _api_error(status.HTTP_404_NOT_FOUND, "SCENARIO_NOT_FOUND", "시나리오를 찾을 수 없습니다.")
+        if not hooks.allows_preview_voice(voice_id):
+            raise _api_error(status.HTTP_400_BAD_REQUEST, "VOICE_NOT_ALLOWED", "미리 들을 수 없는 목소리입니다.")
+        try:
+            path = hooks.voice_preview(proj, scn, voice_id)
+        except ValueError as exc:
+            raise _api_error(status.HTTP_404_NOT_FOUND, "NO_HOOK_LINE", str(exc)) from exc
+        except Exception as exc:
+            logging.getLogger("hookpipe").warning("목소리 미리 듣기 실패 (%s): %s", voice_id, exc)
+            raise _api_error(status.HTTP_502_BAD_GATEWAY, "VOICE_PREVIEW_FAILED", "목소리를 만들지 못했어요.") from exc
+        media_type = "audio/mpeg" if path.suffix == ".mp3" else "audio/wav"
+        return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, max-age=86400"})
 
     @router.post(
         "/v1/projects/{project_id}/scenarios/{scenario_id}/storyboard",

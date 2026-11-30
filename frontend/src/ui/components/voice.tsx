@@ -45,20 +45,22 @@ export function NarrationVoiceCard({ voices, value, onChange }: NarrationVoiceCa
   return (
     <section className={`n-card n-narration${isPlaying ? ' is-playing' : ''}`} aria-labelledby={titleId}>
       <div className="n-narration__head">
-        <button
-          type="button"
-          className="n-narration__play"
-          aria-label={isPlaying ? `${voice.name} 예시 멈추기` : `${voice.name} 예시 듣기`}
-          aria-pressed={isPlaying}
-          disabled={!voice.sampleUrl}
-          onClick={() => toggle(voice)}
-        >
-          {isPlaying ? (
-            <Pause size={20} strokeWidth={2.5} aria-hidden="true" />
-          ) : (
-            <Play size={20} strokeWidth={2.5} fill="currentColor" aria-hidden="true" />
-          )}
-        </button>
+        {/* 예시가 없으면(읽을 대사가 없는 등) 눌러도 아무 일 없는 버튼을 두지 않는다 */}
+        {voice.sampleUrl ? (
+          <button
+            type="button"
+            className="n-narration__play"
+            aria-label={isPlaying ? `${voice.name} 예시 멈추기` : `${voice.name} 예시 듣기`}
+            aria-pressed={isPlaying}
+            onClick={() => toggle(voice)}
+          >
+            {isPlaying ? (
+              <Pause size={20} strokeWidth={2.5} aria-hidden="true" />
+            ) : (
+              <Play size={20} strokeWidth={2.5} fill="currentColor" aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
         <div className="n-narration__text">
           <h2 id={titleId} className="n-small n-muted">
             나레이션 목소리
