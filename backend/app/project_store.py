@@ -407,6 +407,22 @@ class ProjectStore:
         self._notify_write()
         return self.get_project(project_id)  # type: ignore[return-value]
 
+    def set_thumbnail_card_key(self, project_id: str, card_key: str) -> None:
+        """목록용 작은 표지 키만 기록한다. 피드 순서가 바뀌지 않도록 updated_at은 건드리지 않는다."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT thumbnail_json FROM projects WHERE id = ?", (project_id,)).fetchone()
+            if not row or not row["thumbnail_json"]:
+                return
+            thumb = json.loads(row["thumbnail_json"])
+            if not isinstance(thumb, dict) or thumb.get("card_key") == card_key:
+                return
+            thumb["card_key"] = card_key
+            conn.execute(
+                "UPDATE projects SET thumbnail_json = ? WHERE id = ?",
+                (json.dumps(thumb, ensure_ascii=False), project_id),
+            )
+        self._notify_write()
+
     def set_project_public(
         self,
         project_id: str,

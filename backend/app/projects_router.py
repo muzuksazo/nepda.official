@@ -104,6 +104,7 @@ from .project_schemas import (
 from .project_store import ProjectStore
 from .render_wait import collect_render_waits, render_estimate
 from .retention import is_project_expired, purge_project_data, sync_project_status_with_job
+from .card_thumbnails import card_key_for, make_card_thumbnail, schedule_card_job
 from .storage import StorageBackend
 from .store import JobStore
 from .thumbnail_service import (
@@ -1859,6 +1860,25 @@ def build_projects_router(
             caption=updated.get("public_caption"),
         )
 
+    def _community_card_thumbnail_url(proj: Dict[str, Any]) -> Optional[str]:
+        """목록용 작은 표지(WebP)가 있으면 그 주소, 없으면 뒤에서 만들게 하고 None."""
+        stored = proj.get("thumbnail") if isinstance(proj.get("thumbnail"), dict) else None
+        if not stored or not stored.get("object_key"):
+            return None
+        card_key = stored.get("card_key")
+        if card_key and card_key == card_key_for(str(stored["object_key"])):
+            return resolve_media_url(card_key, storage=storage, settings=settings)
+        pid = proj.get("project_id")
+        cover_key = str(stored["object_key"])
+
+        def _make_and_record() -> None:
+            key = make_card_thumbnail(storage, cover_key)
+            if key and pid:
+                project_store.set_thumbnail_card_key(pid, key)
+
+        schedule_card_job(cover_key, _make_and_record)
+        return None
+
     @router.get(
         "/v1/community/videos",
         response_model=CommunityVideosResponse,
@@ -1907,7 +1927,7 @@ def build_projects_router(
             if v_ref:
                 video_url = resolve_media_url(v_ref, storage=storage, settings=settings)
 
-            thumb_url = _project_thumbnail_url(r)
+            thumb_url = _community_card_thumbnail_url(r) or _project_thumbnail_url(r)
             product_name = str((r.get("product") or {}).get("name") or "내 제품")
             title = str((scn or {}).get("hook_title") or product_name).strip() or product_name
             raw_caption = str(r.get("public_caption") or "").strip()
