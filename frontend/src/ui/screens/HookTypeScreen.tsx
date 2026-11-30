@@ -55,7 +55,7 @@ export function HookTypeScreen({
         </>
       }
     >
-      <ScreenTitle title="첫 3초, 어떻게 낚을까요?" description="제품에 가장 어울리는 훅 유형 하나를 골라 주세요." />
+      <ScreenTitle title="어떻게 낚을까요?" description="훅 유형 하나를 골라 주세요." />
 
       <Stack gap={12} as="section">
         {HOOK_TYPES.map(({ type, description }) => (

@@ -21,7 +21,7 @@ export function ScenarioScreen({ hookType, scenario, onBack, onExit, onShootingG
   return (
     <MobileScreen
       header={<FlowHeader title="시나리오 글" step={3} onBack={onBack} onExit={onExit} />}
-      footerSummary={<span>그림 콘티는 무료로 미리 볼 수 있어요</span>}
+      footerSummary={<span>시안은 무료로 미리 볼 수 있어요</span>}
       footer={
         <>
           <Button label="촬영 가이드 받기" isBlock isDisabled={!isReady} onClick={onShootingGuide} />

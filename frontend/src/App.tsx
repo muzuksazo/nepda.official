@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AdminUsagePage } from './admin/AdminUsagePage';
+import { useBrowserBack } from './app/useBrowserBack';
 import { readScenarioAbOverride } from './api/abConfig';
 import { customFetch, NapdaApiError } from './api/mutator';
 import {
@@ -229,7 +230,7 @@ const PROGRESS_COPY: Record<
 > = {
   PRODUCT_SAVED: { completedSteps: 1, status: '제품 정보를 저장했어요', nextStep: '훅 유형 고르기' },
   SCENARIOS_READY: { completedSteps: 3, status: '시나리오 글을 확인하고 있어요', nextStep: '촬영 가이드 받기' },
-  STORYBOARD_READY: { completedSteps: 4, status: '그림 콘티를 확인했어요', nextStep: '촬영 가이드 받기' },
+  STORYBOARD_READY: { completedSteps: 4, status: '시안을 확인했어요', nextStep: '촬영 가이드 받기' },
   GUIDE_READY: { completedSteps: 5, status: '촬영 가이드를 받았어요', nextStep: '찍은 영상 올리기' },
   UPLOADS_READY: { completedSteps: 6, status: '영상을 올렸어요', nextStep: '영상 만들기' },
   HOOK_RENDERING: { completedSteps: 7, status: '훅 영상을 만들고 있어요', nextStep: '잠시 후 확인하기' },
@@ -543,6 +544,10 @@ export function App() {
 
   // 8-step creation flow state
   const [creationStep, setCreationStep] = useState<CreationStep | null>(null);
+  // 제품 정보를 저장하지 못했을 때 그 화면에 보여 줄 문구
+  const [productError, setProductError] = useState<string | null>(null);
+  // 브라우저·휴대폰 뒤로가기를 앱 안의 "이전"으로 잇는다 (관리자 화면은 자체 주소 기록을 쓴다)
+  useBrowserBack(typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin'));
   const creationStepRef = useRef<CreationStep | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [productInfo, setProductInfo] = useState<Partial<ProductInfo>>({});
@@ -784,7 +789,7 @@ export function App() {
     setInfoSheet({
       title: '환불·유효기간 안내',
       description: [
-        '• 영상 1편 제작 시 12 크레딧이 사용됩니다. 시나리오 글, 그림 콘티, 촬영 가이드는 무료입니다.',
+        '• 영상 1편 제작 시 12 크레딧이 사용됩니다. 시나리오 글, 시안, 촬영 가이드는 무료입니다.',
         '• 시스템 오류로 영상 제작에 실패하면 차감된 크레딧은 자동으로 돌려드립니다.',
         '• 사용하지 않은 충전 크레딧의 결제 취소·환불은 결제일로부터 7일 이내에 고객지원으로 요청해 주세요.',
         `• 결제·환불 문의: ${SUPPORT_EMAIL}`,
@@ -1236,25 +1241,33 @@ export function App() {
   const handleProductNext = useCallback(
     async (info: ProductInfo) => {
       setProductInfo(info);
+      setProductError(null);
       if (projectId) {
         setCreationStep('hook');
         return;
       }
-      const res = await createProjectV1ProjectsPost({
-        product: {
-          name: info.name.trim(),
-          // 화면에서 카테고리를 묻지 않는다. API가 값을 요구해 기본값(생활)을 보낸다.
-          category: ProductInputCategory.living,
-          verified_facts: parseFactsFromIntro(info.name, info.intro),
-        },
-        selected_types: [hookType],
-        flow_mode: CreateProjectRequestFlowMode.guide_first,
-      });
-      if (res.status === 201) {
-        setProjectId(res.data.project_id);
-        setCreationStep('hook');
-        void queryClient.invalidateQueries({ queryKey: getListProjectsV1ProjectsGetQueryKey() });
+      try {
+        const res = await createProjectV1ProjectsPost({
+          product: {
+            name: info.name.trim(),
+            // 화면에서 카테고리를 묻지 않는다. API가 값을 요구해 기본값(생활)을 보낸다.
+            category: ProductInputCategory.living,
+            verified_facts: parseFactsFromIntro(info.name, info.intro),
+          },
+          selected_types: [hookType],
+          flow_mode: CreateProjectRequestFlowMode.guide_first,
+        });
+        if (res.status === 201) {
+          setProjectId(res.data.project_id);
+          setCreationStep('hook');
+          void queryClient.invalidateQueries({ queryKey: getListProjectsV1ProjectsGetQueryKey() });
+          return;
+        }
+      } catch {
+        // 아래에서 같은 문구로 알린다
       }
+      // 저장이 안 됐는데 화면이 그대로 멈춰 있으면 버튼이 고장 난 것처럼 보인다
+      setProductError('제품 정보를 저장하지 못했어요. 잠시 후 다시 눌러 주세요.');
     },
     [hookType, projectId, queryClient],
   );
@@ -1349,7 +1362,7 @@ export function App() {
             })),
           );
         } else {
-          setStoryboardError('그림 콘티를 만들지 못했어요. 다시 시도해 주세요.');
+          setStoryboardError('시안을 만들지 못했어요. 다시 시도해 주세요.');
         }
       } catch (err) {
         // 생성이 프록시 제한(약 120초)을 넘으면 연결만 끊기고(HTTP 502/504) 서버는 계속 그린다.
@@ -1366,7 +1379,7 @@ export function App() {
         setStoryboardError(
           err instanceof Error
             ? err.message
-            : '그림 콘티를 불러오는 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
+            : '시안을 불러오는 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
         );
       } finally {
         setStoryboardLoading(false);
@@ -2235,7 +2248,11 @@ export function App() {
         <ProductInfoScreen
           initialValue={productInfo}
           showPhotoUpload={false}
-          onBack={() => setCreationStep(null)}
+          errorMessage={productError ?? undefined}
+          onBack={() => {
+            setProductError(null);
+            setCreationStep(null);
+          }}
           onNext={(val) => {
             void handleProductNext(val);
           }}

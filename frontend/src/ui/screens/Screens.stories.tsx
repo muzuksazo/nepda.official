@@ -533,12 +533,12 @@ export const Scenario: Story = {
 
 /** 그림을 그리는 동안: 장면 설명 자리에 스켈레톤이 반짝인다 */
 export const Storyboard: Story = {
-  name: '안1-5 그림 콘티',
+  name: '안1-5 시안 확인',
   render: () => <StoryboardScreen hookType="B" onBack={fn()} onShootingGuide={fn()} />,
 };
 
 export const StoryboardFilled: Story = {
-  name: '안1-5 그림 콘티 · 설명 채움',
+  name: '안1-5 시안 확인 · 설명 채움',
   render: () => <StoryboardScreen hookType="B" scenes={SAMPLE_STORYBOARD} onBack={fn()} onShootingGuide={fn()} />,
 };
 

@@ -19,7 +19,7 @@ export interface StoryboardScreenProps {
   onShootingGuide?: () => void;
 }
 
-/** 안1-5 그림 콘티 (4/8) */
+/** 안1-5 시안 확인 (4/8) — 그림 콘티 */
 export function StoryboardScreen({
   hookType,
   scenes = [{}, {}, {}, {}],
@@ -33,18 +33,18 @@ export function StoryboardScreen({
   // 컷 수는 실제로 받은 그림 수를 따른다. 아직 그리는 중이면 수를 말하지 않는다.
   const drawnCount = scenes.filter((scene) => scene.imageUrl).length;
   const description =
-    drawnCount > 0 ? `${hookType} 유형, ${drawnCount}컷이면 끝나요.` : `${hookType} 유형, 그림을 그리고 있어요.`;
+    drawnCount > 0 ? `${hookType} 유형, ${drawnCount}컷이면 끝나요.` : `${hookType} 유형, 시안을 그리고 있어요.`;
 
   return (
     <MobileScreen
-      header={<FlowHeader title="그림 콘티" step={4} onBack={onBack} onExit={onExit} />}
+      header={<FlowHeader title="시안 확인" step={4} onBack={onBack} onExit={onExit} />}
       footer={<Button label="촬영 가이드 받기" isBlock onClick={onShootingGuide} />}
     >
-      <ScreenTitle title="그림으로 보면 이 느낌" description={description} />
+      <ScreenTitle title="먼저, 확인해 보세요" description={description} />
 
       {error ? (
         <div role="alert">
-          <Note title="그림 콘티를 불러오지 못했어요">
+          <Note title="시안을 불러오지 못했어요">
             <Stack gap={10} style={{ alignItems: 'flex-start' }}>
               <span className="n-small n-muted">{error}</span>
               {onRetry ? (
